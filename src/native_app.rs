@@ -74,28 +74,29 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
     DestroyMenu, DestroyWindow, EnumWindows, FindWindowW, GetAncestor, GetCursorPos, GetDlgCtrlID,
     GetDlgItem, GetForegroundWindow, GetScrollPos, GetShellWindow, GetWindow, GetWindowRect,
-    IsIconic, IsWindowVisible, LoadCursorW, LoadIconW, LoadImageW, PostMessageW, RegisterClassW,
-    RegisterWindowMessageW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos,
-    SetWindowsHookExW, ShowWindow, ShowWindowAsync, SystemParametersInfoW, TrackPopupMenu,
-    UnhookWindowsHookEx, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_OWNERDRAW, BS_PUSHBUTTON,
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_CENTER, ES_NUMBER, EVENT_OBJECT_CLOAKED,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
-    EVENT_SYSTEM_FOREGROUND, GA_ROOT, GW_CHILD, GW_HWNDNEXT, HCURSOR, HHOOK, HICON, HTCLIENT,
-    HWND_BROADCAST, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, KBDLLHOOKSTRUCT, LR_LOADFROMFILE,
-    MF_STRING, MINMAXINFO, MSLLHOOKSTRUCT, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
-    SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SC_MONITORPOWER, SIZE_MINIMIZED, SM_CXSCREEN,
-    SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SPI_GETHIGHCONTRAST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TRACK_POPUP_MENU_FLAGS, WH_KEYBOARD_LL, WH_MOUSE_LL,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
-    WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DRAWITEM, WM_DWMCOMPOSITIONCHANGED, WM_ENABLE,
-    WM_ERASEBKGND, WM_GETFONT, WM_GETMINMAXINFO, WM_HOTKEY, WM_INPUT, WM_INPUT_DEVICE_CHANGE,
-    WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_PRINTCLIENT, WM_RBUTTONUP, WM_SETFOCUS,
-    WM_SETFONT, WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMER,
-    WM_USER, WM_VSCROLL, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    IsIconic, IsWindowVisible, IsZoomed, LoadCursorW, LoadIconW, LoadImageW, PostMessageW,
+    RegisterClassW, RegisterWindowMessageW, SendMessageW, SetCursor, SetForegroundWindow,
+    SetWindowPos, SetWindowsHookExW, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
+    TrackPopupMenu, UnhookWindowsHookEx, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_OWNERDRAW,
+    BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_CENTER, ES_NUMBER,
+    EVENT_OBJECT_CLOAKED, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW,
+    EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, GA_ROOT, GW_CHILD, GW_HWNDNEXT, HCURSOR,
+    HHOOK, HICON, HTCLIENT, HWND_BROADCAST, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON,
+    KBDLLHOOKSTRUCT, LR_LOADFROMFILE, MF_STRING, MINMAXINFO, MSLLHOOKSTRUCT, SB_LINEDOWN,
+    SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SC_MONITORPOWER,
+    SIZE_MINIMIZED, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_GETHIGHCONTRAST, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+    SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TRACK_POPUP_MENU_FLAGS, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_DRAWITEM, WM_DWMCOMPOSITIONCHANGED, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT,
+    WM_GETMINMAXINFO, WM_HOTKEY, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_KEYUP, WM_KILLFOCUS,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_NCHITTEST, WM_PAINT, WM_PRINTCLIENT, WM_RBUTTONUP, WM_SETFOCUS, WM_SETFONT,
+    WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMER, WM_USER,
+    WM_VSCROLL, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
@@ -448,8 +449,10 @@ pub(crate) fn ui_minimize_to_tray() -> bool {
 }
 
 pub(crate) fn configure_ui_window(hwnd: HWND) {
+    let mut focus = false;
     unsafe {
         if let Some(state) = app_state_mut().as_mut() {
+            focus = state.ui_hwnd != hwnd;
             state.ui_hwnd = hwnd;
             if let Err(error) = update_app_icons(state) {
                 set_text(
@@ -458,6 +461,37 @@ pub(crate) fn configure_ui_window(hwnd: HWND) {
                 );
             }
         }
+    }
+    let handle = hwnd.0 as isize;
+    // A lazily created frontend may not have an HWND until its first native event.
+    let _ = slint::invoke_from_event_loop(move || unsafe {
+        let hwnd = HWND(handle as *mut c_void);
+        if app_state_mut()
+            .as_ref()
+            .is_some_and(|state| state.ui_hwnd == hwnd)
+        {
+            if !IsZoomed(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
+                fit_window_to_work_area(hwnd);
+            }
+            if focus && IsWindowVisible(hwnd).as_bool() {
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    });
+}
+
+pub(crate) fn ui_window_released() {
+    unsafe {
+        if let Some(state) = app_state_mut().as_mut() {
+            state.ui_hwnd = HWND::default();
+        }
+    }
+}
+
+pub(crate) fn reclaim_ui_working_set() {
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
     }
 }
 

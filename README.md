@@ -44,6 +44,11 @@ The top-right **Preferences** gear expands settings inside the display-protectio
 panel, with no separate collapsed card. **Activity & updates** expands in place; settings remain
 scrollable at smaller sizes. Icon buttons have accessible names and keyboard focus.
 The floating pill has been removed. A second launch restores and focuses the existing settings window.
+The settings window is created only when opened. Returning to the tray releases
+its component, native window, and rendering resources while retaining lightweight
+window/layout state; background protection continues independently. After teardown,
+a one-shot Windows working-set trim lets inactive frontend pages leave RAM.
+There is no periodic memory-trimming timer; reopening rebuilds the interface.
 Under the **Preferences** gear, **Show notification banners during blackout** controls
 Windows-native banners and recognized compact app notification popups, without an
 app/executable allowlist. It is enabled by default and saved independently of activity
@@ -154,8 +159,8 @@ Build both per-user installers with Inno Setup 6.3 or later:
 .\build-installers.ps1
 ```
 
-The resulting `dist\OLEDSaverRust-Setup-x64-1.0.13.exe` and
-`dist\OLEDSaverRust-Setup-arm64-1.0.13.exe` install the native Rust app under
+The resulting `dist\OLEDSaverRust-Setup-x64-1.0.14.exe` and
+`dist\OLEDSaverRust-Setup-arm64-1.0.14.exe` install the native Rust app under
 `%LOCALAPPDATA%\Programs\OLED Saver Rust`, with a Start menu shortcut and an
 Installed Apps/uninstall entry. Administrator rights are not required. The ARM64
 installer contains the native ARM64 application. Uninstall preserves settings

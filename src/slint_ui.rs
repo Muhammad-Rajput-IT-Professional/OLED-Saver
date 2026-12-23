@@ -4,10 +4,21 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 thread_local! {
-    static UI: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
+    static UI: RefCell<Option<AppWindow>> = const { RefCell::new(None) };
+    static PRESENTATION: RefCell<Presentation> = RefCell::new(Presentation::default());
     static PREVIOUS: RefCell<Option<UiSnapshot>> = const { RefCell::new(None) };
     static QUEUED: Cell<bool> = const { Cell::new(false) };
     static FORCE: Cell<bool> = const { Cell::new(false) };
+}
+
+#[derive(Clone, Default)]
+struct Presentation {
+    position: Option<slint::PhysicalPosition>,
+    size: Option<slint::PhysicalSize>,
+    maximized: bool,
+    preferences: bool,
+    details: bool,
+    scroll_y: f32,
 }
 
 slint::slint! {
@@ -107,13 +118,15 @@ slint::slint! {
         in-out property <bool> downloadable;
         in-out property <[UiEntry]> displays;
         in-out property <[UiEntry]> teams-statuses;
-        private property <bool> preferences;
-        private property <bool> details;
+        in-out property <bool> preferences;
+        in-out property <bool> details;
+        in-out property <length> scroll-y;
         callback command(int, int, string);
         public function apply-scheme(dark: bool) {
             Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
         }
         ScrollView {
+            content-y <=> root.scroll-y;
             VerticalLayout {
                 padding: 24px; spacing: 16px;
                 HorizontalLayout {
@@ -298,23 +311,100 @@ slint::slint! {
 }
 
 fn ui() -> Option<AppWindow> {
-    UI.with(|value| value.borrow().as_ref().and_then(slint::Weak::upgrade))
+    UI.with(|value| value.borrow().as_ref().map(ComponentHandle::clone_strong))
 }
 
 pub fn show() {
-    if let Some(ui) = ui() {
-        let _ = ui.show();
-        ui.window().with_winit_window(|window| {
-            window.set_minimized(false);
-            window.focus_window();
-        });
+    if let Err(error) = show_window() {
+        native_app::show_startup_error(&format!("Could not open the settings window: {error}"));
     }
 }
 
+fn show_window() -> Result<(), slint::PlatformError> {
+    let presentation = PRESENTATION.with(|state| state.borrow().clone());
+    let window = match ui() {
+        Some(window) => window,
+        None => {
+            let window = create_window()?;
+            window.set_preferences(presentation.preferences);
+            window.set_details(presentation.details);
+            if let Some(position) = presentation.position {
+                window.window().set_position(position);
+            }
+            if let Some(size) = presentation.size {
+                window.window().set_size(size);
+            }
+            UI.with(|ui| *ui.borrow_mut() = Some(window.clone_strong()));
+            window
+        }
+    };
+    sync(true);
+    window.window().set_minimized(false);
+    window.window().set_maximized(presentation.maximized);
+    window.show()?;
+    window.set_scroll_y(presentation.scroll_y);
+    window.window().with_winit_window(|window| {
+        window.focus_window();
+    });
+    Ok(())
+}
+
+fn remember_geometry(window: &slint::Window) {
+    window.with_winit_window(|window| {
+        if window.is_minimized() == Some(true) || window.is_visible() == Some(false) {
+            return;
+        }
+        PRESENTATION.with(|state| {
+            let mut state = state.borrow_mut();
+            state.maximized = window.is_maximized();
+            if !state.maximized {
+                state.position = window
+                    .outer_position()
+                    .ok()
+                    .map(|position| slint::PhysicalPosition::new(position.x, position.y));
+                let size = window.inner_size();
+                if size.width > 0 && size.height > 0 {
+                    state.size = Some(slint::PhysicalSize::new(size.width, size.height));
+                }
+            }
+        });
+    });
+}
+
 pub fn hide() -> bool {
-    if let Some(ui) = ui() {
-        let visible = ui.window().is_visible();
-        let _ = ui.hide();
+    if let Some(window) = ui() {
+        let visible = window.window().is_visible();
+        remember_geometry(window.window());
+        PRESENTATION.with(|state| {
+            let mut state = state.borrow_mut();
+            state.preferences = window.get_preferences();
+            state.details = window.get_details();
+            state.scroll_y = window.get_scroll_y();
+        });
+        if window.hide().is_err() {
+            return false;
+        }
+        // Native callbacks can still be using the component until this event returns.
+        let _ = slint::invoke_from_event_loop(|| {
+            let hidden = UI.with(|ui| {
+                let mut ui = ui.borrow_mut();
+                if ui.as_ref().is_some_and(|ui| ui.window().is_visible()) {
+                    None
+                } else {
+                    ui.take()
+                }
+            });
+            if let Some(hidden) = hidden {
+                native_app::ui_window_released();
+                drop(hidden);
+                PREVIOUS.with(|previous| previous.borrow_mut().take());
+                let _ = slint::invoke_from_event_loop(|| {
+                    if ui().is_none() {
+                        native_app::reclaim_ui_working_set();
+                    }
+                });
+            }
+        });
         visible
     } else {
         false
@@ -459,10 +549,20 @@ pub fn run(minimized: bool) -> Result<(), slint::PlatformError> {
         native_app::restore_input_registration();
     })
     .map_err(|error| slint::PlatformError::Other(error.to_string()))?;
+    if !minimized {
+        show_window()?;
+    }
+    let result = slint::run_event_loop_until_quit();
+    UI.with(|ui| ui.borrow_mut().take());
+    PREVIOUS.with(|previous| previous.borrow_mut().take());
+    result
+}
+
+fn create_window() -> Result<AppWindow, slint::PlatformError> {
     let window = AppWindow::new()?;
-    UI.with(|ui| *ui.borrow_mut() = Some(window.as_weak()));
     let configured = Cell::new(None);
     window.window().on_winit_window_event(move |window, event| {
+        remember_geometry(window);
         window.with_winit_window(|window| {
             if let Ok(handle) = window.window_handle() {
                 if let RawWindowHandle::Win32(handle) = handle.as_raw() {
@@ -474,6 +574,7 @@ pub fn run(minimized: bool) -> Result<(), slint::PlatformError> {
                         native_app::configure_ui_window(windows::Win32::Foundation::HWND(
                             handle.hwnd.get() as *mut _,
                         ));
+                        native_app::restore_input_registration();
                     }
                 }
             }
@@ -484,7 +585,15 @@ pub fn run(minimized: bool) -> Result<(), slint::PlatformError> {
                 && native_app::ui_minimize_to_tray()
             {
                 let _ = slint::invoke_from_event_loop(|| {
-                    hide();
+                    if ui().is_some_and(|ui| {
+                        let mut minimized = false;
+                        ui.window().with_winit_window(|window| {
+                            minimized = window.is_minimized() == Some(true);
+                        });
+                        minimized
+                    }) {
+                        hide();
+                    }
                 });
             }
         });
@@ -497,12 +606,5 @@ pub fn run(minimized: bool) -> Result<(), slint::PlatformError> {
         native_app::ui_close();
         slint::CloseRequestResponse::KeepWindowShown
     });
-    sync(true);
-    if !minimized {
-        window.show()?;
-    }
-    let result = slint::run_event_loop_until_quit();
-    UI.with(|ui| ui.borrow_mut().take());
-    PREVIOUS.with(|previous| previous.borrow_mut().take());
-    result
+    Ok(window)
 }
