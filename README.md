@@ -143,8 +143,8 @@ Build both per-user installers with Inno Setup 6.3 or later:
 .\build-installers.ps1
 ```
 
-The resulting `dist\OLEDSaverRust-Setup-x64-1.0.10.exe` and
-`dist\OLEDSaverRust-Setup-arm64-1.0.10.exe` install the native Rust app under
+The resulting `dist\OLEDSaverRust-Setup-x64-1.0.11.exe` and
+`dist\OLEDSaverRust-Setup-arm64-1.0.11.exe` install the native Rust app under
 `%LOCALAPPDATA%\Programs\OLED Saver Rust`, with a Start menu shortcut and an
 Installed Apps/uninstall entry. Administrator rights are not required. The ARM64
 installer contains the native ARM64 application. Uninstall preserves settings

@@ -772,7 +772,10 @@ unsafe fn fetch_latest_release_json() -> Result<String, String> {
         WINHTTP_FLAG_SECURE,
     ))
     .map_err(|error| error.to_string())?;
-    let headers = wide("Accept: application/vnd.github+json\r\n");
+    // WinHTTP receives a counted header slice, not a NUL-terminated string.
+    let headers: Vec<u16> = "Accept: application/vnd.github+json\r\n"
+        .encode_utf16()
+        .collect();
     WinHttpSendRequest(request.0, Some(&headers), None, 0, 0, 0)
         .map_err(|error| error.to_string())?;
     WinHttpReceiveResponse(request.0, null_mut()).map_err(|error| error.to_string())?;
