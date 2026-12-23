@@ -2,7 +2,7 @@ use crate::renderer::{self, GdiPlusSession};
 use crate::ui_layout::Layout;
 use oled_saver::core::{
     controller_has_input, effective_display_selection, inactivity_ms, parse_raw_keyboard_make,
-    parse_raw_mouse, ScreenRect, WakeDecision, WakeGuard, WakeReason,
+    parse_raw_mouse, split_panel_bounds, ScreenRect, WakeDecision, WakeGuard, WakeReason,
 };
 use oled_saver::diagnostics;
 use oled_saver::settings::AppSettings;
@@ -43,7 +43,9 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_DWORD,
 };
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
-use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+use windows::Win32::UI::Accessibility::{
+    SetWinEventHook, UnhookWinEvent, HCF_HIGHCONTRASTON, HIGHCONTRASTW, HWINEVENTHOOK,
+};
 use windows::Win32::UI::Controls::Dialogs::{
     CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
     OPENFILENAMEW, OPEN_FILENAME_FLAGS,
@@ -69,29 +71,31 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
-    DestroyMenu, DestroyWindow, FindWindowW, GetCursorPos, GetDlgCtrlID, GetDlgItem,
-    GetForegroundWindow, GetScrollPos, GetShellWindow, GetWindow, GetWindowRect, IsIconic,
-    LoadCursorW, LoadIconW, LoadImageW, PostMessageW, RegisterClassW, RegisterWindowMessageW,
-    SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    ShowWindowAsync, SystemParametersInfoW, TrackPopupMenu, UnhookWindowsHookEx, BM_GETCHECK,
-    BM_SETCHECK, BS_AUTOCHECKBOX, BS_OWNERDRAW, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW,
-    CW_USEDEFAULT, ES_CENTER, ES_NUMBER, GW_CHILD, GW_HWNDNEXT, HCURSOR, HHOOK, HICON, HTCLIENT,
-    HWND_BROADCAST, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, KBDLLHOOKSTRUCT, LR_LOADFROMFILE,
-    MF_STRING, MINMAXINFO, MSLLHOOKSTRUCT, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
-    SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SC_MONITORPOWER, SIZE_MINIMIZED, SM_CXSCREEN,
-    SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SPI_GETHIGHCONTRAST, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE,
-    SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TRACK_POPUP_MENU_FLAGS, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
-    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_DRAWITEM, WM_DWMCOMPOSITIONCHANGED, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT, WM_GETMINMAXINFO,
-    WM_HOTKEY, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCHITTEST,
-    WM_PAINT, WM_PRINTCLIENT, WM_RBUTTONUP, WM_SETFOCUS, WM_SETFONT, WM_SETTINGCHANGE,
-    WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMER, WM_USER, WM_VSCROLL,
-    WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    DestroyMenu, DestroyWindow, EnumWindows, FindWindowW, GetAncestor, GetCursorPos, GetDlgCtrlID,
+    GetDlgItem, GetForegroundWindow, GetScrollPos, GetShellWindow, GetWindow, GetWindowRect,
+    IsIconic, IsWindowVisible, LoadCursorW, LoadIconW, LoadImageW, PostMessageW, RegisterClassW,
+    RegisterWindowMessageW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos,
+    SetWindowsHookExW, ShowWindow, ShowWindowAsync, SystemParametersInfoW, TrackPopupMenu,
+    UnhookWindowsHookEx, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_OWNERDRAW, BS_PUSHBUTTON,
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_CENTER, ES_NUMBER, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, GA_ROOT, GW_CHILD,
+    GW_HWNDNEXT, HCURSOR, HHOOK, HICON, HTCLIENT, HWND_BROADCAST, IDC_ARROW, IDI_APPLICATION,
+    IMAGE_ICON, KBDLLHOOKSTRUCT, LR_LOADFROMFILE, MF_STRING, MINMAXINFO, MSLLHOOKSTRUCT,
+    SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT,
+    SC_MONITORPOWER, SIZE_MINIMIZED, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_GETHIGHCONTRAST, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TRACK_POPUP_MENU_FLAGS, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_DRAWITEM, WM_DWMCOMPOSITIONCHANGED, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT,
+    WM_GETMINMAXINFO, WM_HOTKEY, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_KEYUP, WM_KILLFOCUS,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_NCHITTEST, WM_PAINT, WM_PRINTCLIENT, WM_RBUTTONUP, WM_SETFOCUS, WM_SETFONT,
+    WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMER, WM_USER,
+    WM_VSCROLL, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 const APP_CLASS: PCWSTR = w!("OledSaverRustMain");
@@ -102,6 +106,7 @@ const WM_TRAY_CALLBACK: u32 = WM_APP + 1;
 const WM_TRAY_EXIT: u32 = WM_APP + 2;
 const WM_UPDATE_CHECKED: u32 = WM_APP + 3;
 const WM_ACTIVITY_UPDATED: u32 = WM_APP + 4;
+const WM_RESTACK_BLACKOUT: u32 = WM_APP + 5;
 const TIMER_ID: usize = 1;
 const CONTROLLER_TIMER_ID: usize = 2;
 const CONTROLLER_POLL_IDLE_MS: u32 = 1_000;
@@ -173,6 +178,7 @@ const LLMHF_INJECTED: u32 = 0x01;
 static APP_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static SYSTEM_DARK: AtomicBool = AtomicBool::new(false);
 static BLACKOUT_ACTIVE: AtomicBool = AtomicBool::new(false);
+static BLACKOUT_RESTACK_PENDING: AtomicBool = AtomicBool::new(false);
 static RAW_INPUT_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CONTROLLER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CONTROLLER_CONNECTED_COUNT: AtomicI32 = AtomicI32::new(0);
@@ -232,6 +238,7 @@ struct AppState {
     last_wake: u32,
     was_visible_before_blackout: bool,
     minimized_fullscreen: HWND,
+    blackout_zorder_hooks: [HWINEVENTHOOK; 3],
     preferences_expanded: bool,
     activity_expanded: bool,
     fonts: UiFonts,
@@ -1174,6 +1181,7 @@ pub fn run() -> windows::core::Result<()> {
             last_wake: 0,
             was_visible_before_blackout: false,
             minimized_fullscreen: HWND::default(),
+            blackout_zorder_hooks: [HWINEVENTHOOK::default(); 3],
             preferences_expanded: false,
             activity_expanded: false,
             fonts: UiFonts::new(window_dpi),
@@ -3650,6 +3658,11 @@ unsafe extern "system" fn main_window_proc(
         }
         return LRESULT(0);
     }
+    if message == WM_RESTACK_BLACKOUT {
+        BLACKOUT_RESTACK_PENDING.store(false, Ordering::Release);
+        ensure_blackout_above_other_windows();
+        return LRESULT(0);
+    }
     if message == WM_CLOSE {
         if BLACKOUT_ACTIVE.load(Ordering::Acquire) {
             if let Some(state) = app_state_mut().as_mut() {
@@ -4038,6 +4051,156 @@ unsafe fn fit_window_to_work_area(hwnd: HWND) {
     }
 }
 
+unsafe extern "system" fn blackout_window_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if !BLACKOUT_ACTIVE.load(Ordering::Acquire) || child != 0 {
+        return;
+    }
+    match event {
+        EVENT_SYSTEM_FOREGROUND => {}
+        EVENT_OBJECT_SHOW | EVENT_OBJECT_LOCATIONCHANGE
+            if object == 0 && !hwnd.is_invalid() && GetAncestor(hwnd, GA_ROOT) == hwnd => {}
+        // Desktop/client reorder events also report changes to top-level Z-order.
+        EVENT_OBJECT_REORDER if object == 0 || object == -4 => {}
+        _ => return,
+    }
+    if !BLACKOUT_RESTACK_PENDING.swap(true, Ordering::AcqRel) {
+        let target = HWND(APP_WINDOW.load(Ordering::Acquire) as *mut c_void);
+        if PostMessageW(target, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0)).is_err() {
+            BLACKOUT_RESTACK_PENDING.store(false, Ordering::Release);
+        }
+    }
+}
+
+unsafe fn start_blackout_zorder_guard(state: &mut AppState) {
+    BLACKOUT_RESTACK_PENDING.store(false, Ordering::Release);
+    for (slot, (first, last)) in state.blackout_zorder_hooks.iter_mut().zip([
+        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+        (EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER),
+        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+    ]) {
+        *slot = SetWinEventHook(
+            first,
+            last,
+            None,
+            Some(blackout_window_event),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        );
+        if slot.is_invalid() {
+            diagnostics::write(
+                "blackout.zorder-hook-failed",
+                "Using the existing countdown tick for coverage recovery.",
+            );
+        }
+    }
+}
+
+unsafe fn stop_blackout_zorder_guard(state: &mut AppState) {
+    for hook in &mut state.blackout_zorder_hooks {
+        if !hook.is_invalid() {
+            let _ = UnhookWinEvent(*hook);
+            *hook = HWINEVENTHOOK::default();
+        }
+    }
+    BLACKOUT_RESTACK_PENDING.store(false, Ordering::Release);
+}
+
+struct BlackoutZOrderCheck {
+    pending: Vec<(isize, RECT)>,
+    obscured: bool,
+}
+
+unsafe extern "system" fn check_blackout_zorder(hwnd: HWND, context: LPARAM) -> BOOL {
+    let check = &mut *(context.0 as *mut BlackoutZOrderCheck);
+    if let Some(index) = check
+        .pending
+        .iter()
+        .position(|(handle, _)| *handle == hwnd.0 as isize)
+    {
+        check.pending.swap_remove(index);
+        return BOOL((!check.pending.is_empty()) as i32);
+    }
+    let mut bounds = RECT::default();
+    if IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut bounds).is_ok() {
+        check.obscured = check.pending.iter().any(|(_, panel)| {
+            bounds.left < panel.right
+                && bounds.right > panel.left
+                && bounds.top < panel.bottom
+                && bounds.bottom > panel.top
+        });
+    }
+    BOOL((!check.obscured) as i32)
+}
+
+unsafe fn ensure_blackout_above_other_windows() {
+    if !BLACKOUT_ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(overlays) = OVERLAYS.get() else {
+        return;
+    };
+    let panels = overlays.lock().unwrap().clone();
+    let mut check = BlackoutZOrderCheck {
+        pending: panels
+            .iter()
+            .filter_map(|handle| {
+                let hwnd = HWND(*handle as *mut c_void);
+                let mut bounds = RECT::default();
+                (IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut bounds).is_ok())
+                    .then_some((*handle, bounds))
+            })
+            .collect(),
+        obscured: false,
+    };
+    if check.pending.is_empty() {
+        return;
+    }
+    let _ = EnumWindows(
+        Some(check_blackout_zorder),
+        LPARAM((&mut check as *mut BlackoutZOrderCheck) as isize),
+    );
+    if check.obscured {
+        for handle in panels {
+            let _ = SetWindowPos(
+                HWND(handle as *mut c_void),
+                windows::Win32::UI::WindowsAndMessaging::HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+        hide_blackout_cursor();
+        diagnostics::write("blackout.zorder-restored", "");
+    }
+}
+
+unsafe fn hide_blackout_cursor() {
+    let mut cursor_position = windows::Win32::Foundation::POINT::default();
+    if GetCursorPos(&mut cursor_position).is_ok() {
+        let under_cursor =
+            windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(cursor_position);
+        if OVERLAYS.get().is_some_and(|overlays| {
+            overlays
+                .lock()
+                .unwrap()
+                .contains(&(under_cursor.0 as isize))
+        }) {
+            SetCursor(HCURSOR::default());
+        }
+    }
+}
+
 unsafe extern "system" fn overlay_window_proc(
     hwnd: HWND,
     message: u32,
@@ -4077,6 +4240,7 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
             LPARAM(2),
         );
     } else {
+        start_blackout_zorder_guard(state);
         let connected = get_connected_monitors();
         let target_bounds: Vec<ScreenRect> =
             effective_display_selection(&connected, state.settings.selected_display_ids.as_deref())
@@ -4084,7 +4248,7 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
                 .map(|(_, bounds)| *bounds)
                 .collect();
         minimize_fullscreen_window(state, &target_bounds);
-        for bounds in target_bounds {
+        for bounds in target_bounds.into_iter().flat_map(split_panel_bounds) {
             let panel = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 OVERLAY_CLASS,
@@ -4136,20 +4300,9 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
         return;
     }
     state.was_visible_before_blackout = crate::slint_ui::hide();
-    let mut cursor_position = windows::Win32::Foundation::POINT::default();
-    if GetCursorPos(&mut cursor_position).is_ok() {
-        let under_cursor =
-            windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(cursor_position);
-        if OVERLAYS.get().is_some_and(|overlays| {
-            overlays
-                .lock()
-                .unwrap()
-                .contains(&(under_cursor.0 as isize))
-        }) {
-            // A stationary pointer does not generate WM_SETCURSOR when the panel appears.
-            SetCursor(HCURSOR::default());
-        }
-    }
+    ensure_blackout_above_other_windows();
+    // A stationary pointer does not generate WM_SETCURSOR when a panel appears.
+    hide_blackout_cursor();
     set_text(
         state.status,
         "BLACKOUT — move mouse or press a key to resume",
@@ -4161,6 +4314,7 @@ unsafe fn wake_from_blackout(state: &mut AppState) {
         return;
     }
     diagnostics::write("blackout.ended", "");
+    stop_blackout_zorder_guard(state);
     if let Some(overlays) = OVERLAYS.get() {
         for handle in std::mem::take(&mut *overlays.lock().unwrap()) {
             let _ = DestroyWindow(HWND(handle as *mut c_void));
@@ -4214,6 +4368,14 @@ unsafe fn update_countdown() {
         return;
     }
     let state = &mut *state_ptr;
+    if BLACKOUT_ACTIVE.load(Ordering::Acquire)
+        && state
+            .blackout_zorder_hooks
+            .iter()
+            .any(|hook| hook.is_invalid())
+    {
+        ensure_blackout_above_other_windows();
+    }
     if state.paused && !BLACKOUT_ACTIVE.load(Ordering::Acquire) {
         set_text(state.status, "Timer paused");
         return;
@@ -4702,6 +4864,10 @@ fn restore_existing_window() {
 }
 
 unsafe fn cleanup() {
+    BLACKOUT_ACTIVE.store(false, Ordering::Release);
+    if let Some(state) = app_state_mut().as_mut() {
+        stop_blackout_zorder_guard(state);
+    }
     renderer::clear_cache();
     let keyboard = KEYBOARD_HOOK.swap(0, Ordering::AcqRel);
     if keyboard != 0 {

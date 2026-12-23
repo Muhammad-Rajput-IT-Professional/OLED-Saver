@@ -60,6 +60,7 @@ entry, and hotkey, independent from other copies of OLED Saver.
 | **Effective Display Checks** | Friendly monitor names include Primary and Built-in/External labels. Individual checkboxes show blackout targets, independently of the two side-by-side timeout modes. An empty or disconnected saved selection falls back to all displays; hardware standby always affects every monitor regardless of selection. |
 | **Instant Wake-Up** | Moving the mouse (configurable sensitivity), clicking, or pressing any key immediately dismisses the action. |
 | **Hidden Blackout Cursor** | Black overlay panels hide the pointer, including when it is stationary at blackout. The pointer remains available on unaffected displays and returns normally on wake; system cursor visibility counters are not changed. |
+| **Taskbar Coverage Recovery** | While blackout is active, Windows window-order events restore any panel overtaken by Explorer's taskbar or another topmost window. Recovery is coalesced and does not steal focus or hide/change the real taskbar. Hooks are removed on wake and exit; normal operation adds no polling timer. |
 | **Global Hotkey** | Press **`Ctrl + Alt + Shift + B`** anywhere in Windows to trigger the action immediately; press it again to dismiss blackout. |
 | **System Tray** | Minimizes to the notification area with a live countdown tooltip and right-click quick menu. |
 | **Windows Startup** | One-click toggle to launch silently in the background when Windows boots up. |
@@ -143,8 +144,8 @@ Build both per-user installers with Inno Setup 6.3 or later:
 .\build-installers.ps1
 ```
 
-The resulting `dist\OLEDSaverRust-Setup-x64-1.0.11.exe` and
-`dist\OLEDSaverRust-Setup-arm64-1.0.11.exe` install the native Rust app under
+The resulting `dist\OLEDSaverRust-Setup-x64-1.0.12.exe` and
+`dist\OLEDSaverRust-Setup-arm64-1.0.12.exe` install the native Rust app under
 `%LOCALAPPDATA%\Programs\OLED Saver Rust`, with a Start menu shortcut and an
 Installed Apps/uninstall entry. Administrator rights are not required. The ARM64
 installer contains the native ARM64 application. Uninstall preserves settings
