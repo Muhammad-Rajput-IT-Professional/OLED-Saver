@@ -44,6 +44,15 @@ The top-right **Preferences** gear expands settings inside the display-protectio
 panel, with no separate collapsed card. **Activity & updates** expands in place; settings remain
 scrollable at smaller sizes. Icon buttons have accessible names and keyboard focus.
 The floating pill has been removed. A second launch restores and focuses the existing settings window.
+Under the **Preferences** gear, **Show notification banners during blackout** controls
+Windows-native banners and recognized compact app notification popups, without an
+app/executable allowlist. It is enabled by default and saved independently of activity
+detection. The taskbar remains covered in either mode. Turning it off temporarily
+hides active Windows toast surfaces, restoring their host on expiry or wake; it does
+not change notification history, Windows notification settings, or sounds.
+App-drawn popup recognition uses notification-window classes and compact, unframed
+topmost tool-window styles; ordinary windows, tooltips, and menus remain covered.
+The option applies only to overlays, not hardware screen off.
 The Rust app has a separate single-instance identity, settings folder, startup
 entry, and hotkey, independent from other copies of OLED Saver.
 
@@ -61,6 +70,7 @@ entry, and hotkey, independent from other copies of OLED Saver.
 | **Instant Wake-Up** | Moving the mouse (configurable sensitivity), clicking, or pressing any key immediately dismisses the action. |
 | **Hidden Blackout Cursor** | Black overlay panels hide the pointer, including when it is stationary at blackout. The pointer remains available on unaffected displays and returns normally on wake; system cursor visibility counters are not changed. |
 | **Taskbar Coverage Recovery** | While blackout is active, Windows window-order events restore any panel overtaken by Explorer's taskbar or another topmost window. Recovery is coalesced and does not steal focus or hide/change the real taskbar. Hooks are removed on wake and exit; normal operation adds no polling timer. |
+| **Optional Notification Banners** | A saved, app-independent Preferences toggle controls Windows-native banners and recognized app notification popups while keeping taskbars black. Allowed popups retain their order through taskbar repairs; expired popups below blackout are not revived. Notification sounds and history are unchanged. |
 | **Global Hotkey** | Press **`Ctrl + Alt + Shift + B`** anywhere in Windows to trigger the action immediately; press it again to dismiss blackout. |
 | **System Tray** | Minimizes to the notification area with a live countdown tooltip and right-click quick menu. |
 | **Windows Startup** | One-click toggle to launch silently in the background when Windows boots up. |
@@ -144,8 +154,8 @@ Build both per-user installers with Inno Setup 6.3 or later:
 .\build-installers.ps1
 ```
 
-The resulting `dist\OLEDSaverRust-Setup-x64-1.0.12.exe` and
-`dist\OLEDSaverRust-Setup-arm64-1.0.12.exe` install the native Rust app under
+The resulting `dist\OLEDSaverRust-Setup-x64-1.0.13.exe` and
+`dist\OLEDSaverRust-Setup-arm64-1.0.13.exe` install the native Rust app under
 `%LOCALAPPDATA%\Programs\OLED Saver Rust`, with a Start menu shortcut and an
 Installed Apps/uninstall entry. Administrator rights are not required. The ARM64
 installer contains the native ARM64 application. Uninstall preserves settings

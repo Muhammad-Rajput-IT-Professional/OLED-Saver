@@ -97,6 +97,76 @@ impl ScreenRect {
     pub fn height(self) -> i32 {
         self.bottom.saturating_sub(self.top)
     }
+
+    pub fn intersects(self, other: Self) -> bool {
+        self.left < other.right
+            && self.right > other.left
+            && self.top < other.bottom
+            && self.bottom > other.top
+    }
+}
+
+pub fn is_notification_popup(
+    class: &str,
+    style: u32,
+    extended_style: u32,
+    bounds: ScreenRect,
+    display: ScreenRect,
+) -> bool {
+    let popup = style & 0x8000_0000 != 0;
+    let framed = style & 0x00cc_0000 != 0;
+    let topmost_tool = extended_style & 0x88 == 0x88;
+    let notification_class = class.to_ascii_lowercase();
+    let notification_class = notification_class.contains("notification")
+        || notification_class.contains("toast")
+        || matches!(
+            class,
+            "TeamsWebView" | "Chrome_WidgetWin_1" | "Net UI Tool Window"
+        );
+    notification_class
+        && !matches!(
+            class,
+            "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "#32768"
+                | "tooltips_class32"
+                | "TaskListThumbnailWnd"
+                | "MultitaskingViewFrame"
+                | "Windows.UI.Core.CoreWindow"
+        )
+        && popup
+        && !framed
+        && topmost_tool
+        && bounds.width() > 0
+        && bounds.height() > 0
+        && i64::from(bounds.width()) * 4 <= i64::from(display.width()) * 3
+        && i64::from(bounds.height()) * 3 <= i64::from(display.height()) * 2
+        && bounds.intersects(display)
+}
+
+pub struct BlackoutZOrder {
+    pub pending: Vec<(isize, ScreenRect)>,
+    pub obscured: bool,
+    pub banners: Vec<isize>,
+}
+
+impl BlackoutZOrder {
+    pub fn observe(&mut self, handle: isize, bounds: Option<ScreenRect>, banner: bool) -> bool {
+        if let Some(index) = self.pending.iter().position(|(id, _)| *id == handle) {
+            self.pending.swap_remove(index);
+        } else if bounds.is_some_and(|bounds| {
+            self.pending
+                .iter()
+                .any(|(_, panel)| panel.intersects(bounds))
+        }) {
+            if banner {
+                self.banners.push(handle);
+            } else {
+                self.obscured = true;
+            }
+        }
+        !self.pending.is_empty()
+    }
 }
 
 pub fn effective_display_selection<'a>(
@@ -281,6 +351,156 @@ impl WakeGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_independent_popups_reject_shell_surfaces_and_framed_or_oversized_windows() {
+        let display = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1440,
+        };
+        let banner = ScreenRect {
+            left: 2095,
+            top: 1048,
+            right: 2560,
+            bottom: 1268,
+        };
+        assert!(is_notification_popup(
+            "TeamsWebView",
+            0x9402_0000,
+            0x0020_0088,
+            banner,
+            display
+        ));
+        assert!(is_notification_popup(
+            "AnotherAppNotification",
+            0x9402_0000,
+            0x88,
+            banner,
+            display
+        ));
+        assert!(is_notification_popup(
+            "VendorToastHost",
+            0x9402_0000,
+            0x88,
+            ScreenRect {
+                left: 20,
+                right: 485,
+                top: 20,
+                bottom: 240
+            },
+            display
+        ));
+        assert!(is_notification_popup(
+            "SlidingNotification",
+            0x9402_0000,
+            0x88,
+            ScreenRect {
+                left: 2500,
+                right: 2965,
+                ..banner
+            },
+            display
+        ));
+        for (class, style, extended, rect) in [
+            ("Shell_TrayWnd", 0x9402_0000, 0x88, banner),
+            ("Shell_SecondaryTrayWnd", 0x9402_0000, 0x88, banner),
+            ("#32768", 0x9402_0000, 0x88, banner),
+            ("tooltips_class32", 0x9402_0000, 0x88, banner),
+            ("FloatingUtilityWindow", 0x9402_0000, 0x88, banner),
+            ("AnyApp", 0x14cf_0000, 0x88, banner),
+            ("AnyApp", 0x9402_0000, 0x100, banner),
+            ("AnyApp", 0x9402_0000, 0x88, display),
+        ] {
+            assert!(!is_notification_popup(
+                class, style, extended, rect, display
+            ));
+        }
+    }
+
+    fn zorder_fixture() -> BlackoutZOrder {
+        BlackoutZOrder {
+            pending: vec![(
+                1,
+                ScreenRect {
+                    left: 0,
+                    top: 0,
+                    right: 2560,
+                    bottom: 1440,
+                },
+            )],
+            obscured: false,
+            banners: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn taskbar_repair_preserves_allowed_banners_encountered_after_the_taskbar() {
+        let mut order = zorder_fixture();
+        let taskbar = ScreenRect {
+            left: 0,
+            top: 1380,
+            right: 2560,
+            bottom: 1440,
+        };
+        let banner = ScreenRect {
+            left: 2095,
+            top: 1048,
+            right: 2560,
+            bottom: 1268,
+        };
+        assert!(order.observe(2, Some(taskbar), false));
+        assert!(order.observe(3, Some(banner), true));
+        assert!(order.observe(4, Some(banner), true));
+        assert!(!order.observe(1, None, false));
+        assert!(order.obscured);
+        assert_eq!(order.banners, [3, 4]);
+    }
+
+    #[test]
+    fn banner_toggle_blocks_disabled_banners_without_treating_allowed_ones_as_obstructions() {
+        let bounds = ScreenRect {
+            left: 2095,
+            top: 1048,
+            right: 2560,
+            bottom: 1268,
+        };
+        let mut enabled = zorder_fixture();
+        enabled.observe(2, Some(bounds), true);
+        assert!(!enabled.obscured);
+        assert_eq!(enabled.banners, [2]);
+        let mut disabled = zorder_fixture();
+        disabled.observe(2, Some(bounds), false);
+        assert!(disabled.obscured);
+        assert!(disabled.banners.is_empty());
+    }
+
+    #[test]
+    fn expired_banners_below_blackout_and_banners_on_unselected_screens_are_not_raised() {
+        let mut order = zorder_fixture();
+        let elsewhere = ScreenRect {
+            left: -500,
+            top: 1000,
+            right: -20,
+            bottom: 1200,
+        };
+        order.observe(2, Some(elsewhere), true);
+        assert!(order.banners.is_empty());
+        assert!(!order.observe(1, None, false));
+        order.observe(
+            3,
+            Some(ScreenRect {
+                left: 2095,
+                top: 1048,
+                right: 2560,
+                bottom: 1268,
+            }),
+            true,
+        );
+        assert!(order.banners.is_empty());
+        assert!(!order.obscured);
+    }
 
     #[test]
     fn parses_raw_keyboard_and_mouse_activity_without_counting_releases() {

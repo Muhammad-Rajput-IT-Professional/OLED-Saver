@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod native_app;
 #[cfg(windows)]
+mod notification_banners;
+#[cfg(windows)]
 mod renderer;
 #[cfg(windows)]
 mod slint_ui;

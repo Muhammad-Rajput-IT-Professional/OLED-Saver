@@ -100,6 +100,7 @@ slint::slint! {
         in-out property <bool> teams;
         in-out property <bool> media;
         in-out property <bool> hardware;
+        in-out property <bool> notification-banners;
         in-out property <int> controllers-connected;
         in-out property <bool> controller-active;
         in-out property <bool> updating;
@@ -123,7 +124,7 @@ slint::slint! {
                     }
                 }
                 Card {
-                    height: root.preferences ? 460px : 220px;
+                    height: root.preferences ? 550px : 220px;
                     IconButton {
                         x: parent.width - self.width - 14px; y: 12px;
                         icon: "\u{e713}"; selected: root.preferences;
@@ -151,7 +152,7 @@ slint::slint! {
                             IconButton { icon: "\u{e72c}"; label: "Reset timer"; clicked => { root.command(1003, 0, ""); } }
                         }
                         if root.preferences: VerticalLayout {
-                            height: 230px; spacing: 10px;
+                            height: 320px; spacing: 10px;
                             Rectangle { height: 1px; background: AppColors.border; }
                             Label { height: 20px; text: "Preferences"; font-weight: 600; }
                             HorizontalLayout {
@@ -167,6 +168,15 @@ slint::slint! {
                             CheckBox { height: 24px; text: "Start with Windows"; checked <=> root.startup; toggled => { root.command(1023, self.checked ? 1 : 0, ""); } }
                             CheckBox { height: 24px; text: "Close to system tray"; checked <=> root.tray; toggled => { root.command(1024, self.checked ? 1 : 0, ""); } }
                             CheckBox { height: 24px; text: "Global hotkey: Ctrl+Alt+Shift+B"; checked <=> root.hotkey; toggled => { root.command(1025, self.checked ? 1 : 0, ""); } }
+                            CheckBox {
+                                height: 24px; text: "Show notification banners during blackout";
+                                checked <=> root.notification-banners;
+                                toggled => { root.command(1055, self.checked ? 1 : 0, ""); }
+                            }
+                            Label {
+                                height: 46px; font-size: 12px; color: AppColors.secondary; wrap: word-wrap;
+                                text: "For all apps, including Windows notifications. Taskbar stays black; sounds are unchanged. Overlay mode only.";
+                            }
                         }
                     }
                 }
@@ -366,6 +376,7 @@ fn sync(force: bool) {
         ui.set_update_status(snapshot.update_status.as_str().into());
         ui.set_paused(snapshot.paused);
         ui.set_startup(settings.start_with_windows);
+        ui.set_notification_banners(settings.show_notification_banners);
         ui.set_tray(settings.minimize_to_tray_on_close);
         ui.set_hotkey(settings.hotkey_enabled);
         ui.set_diagnostics(settings.diagnostics_enabled);

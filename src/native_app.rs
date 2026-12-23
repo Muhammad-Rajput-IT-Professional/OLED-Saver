@@ -1,8 +1,9 @@
 use crate::renderer::{self, GdiPlusSession};
 use crate::ui_layout::Layout;
 use oled_saver::core::{
-    controller_has_input, effective_display_selection, inactivity_ms, parse_raw_keyboard_make,
-    parse_raw_mouse, split_panel_bounds, ScreenRect, WakeDecision, WakeGuard, WakeReason,
+    controller_has_input, effective_display_selection, inactivity_ms, is_notification_popup,
+    parse_raw_keyboard_make, parse_raw_mouse, split_panel_bounds, BlackoutZOrder, ScreenRect,
+    WakeDecision, WakeGuard, WakeReason,
 };
 use oled_saver::diagnostics;
 use oled_saver::settings::AppSettings;
@@ -77,24 +78,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos,
     SetWindowsHookExW, ShowWindow, ShowWindowAsync, SystemParametersInfoW, TrackPopupMenu,
     UnhookWindowsHookEx, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_OWNERDRAW, BS_PUSHBUTTON,
-    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_CENTER, ES_NUMBER, EVENT_OBJECT_LOCATIONCHANGE,
-    EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND, GA_ROOT, GW_CHILD,
-    GW_HWNDNEXT, HCURSOR, HHOOK, HICON, HTCLIENT, HWND_BROADCAST, IDC_ARROW, IDI_APPLICATION,
-    IMAGE_ICON, KBDLLHOOKSTRUCT, LR_LOADFROMFILE, MF_STRING, MINMAXINFO, MSLLHOOKSTRUCT,
-    SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT,
-    SC_MONITORPOWER, SIZE_MINIMIZED, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SPI_GETHIGHCONTRAST, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE,
-    SW_SHOW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TRACK_POPUP_MENU_FLAGS, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
-    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_DRAWITEM, WM_DWMCOMPOSITIONCHANGED, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT,
-    WM_GETMINMAXINFO, WM_HOTKEY, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_KEYUP, WM_KILLFOCUS,
-    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_NCHITTEST, WM_PAINT, WM_PRINTCLIENT, WM_RBUTTONUP, WM_SETFOCUS, WM_SETFONT,
-    WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMER, WM_USER,
-    WM_VSCROLL, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, ES_CENTER, ES_NUMBER, EVENT_OBJECT_CLOAKED,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
+    EVENT_SYSTEM_FOREGROUND, GA_ROOT, GW_CHILD, GW_HWNDNEXT, HCURSOR, HHOOK, HICON, HTCLIENT,
+    HWND_BROADCAST, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, KBDLLHOOKSTRUCT, LR_LOADFROMFILE,
+    MF_STRING, MINMAXINFO, MSLLHOOKSTRUCT, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
+    SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SC_MONITORPOWER, SIZE_MINIMIZED, SM_CXSCREEN,
+    SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SPI_GETHIGHCONTRAST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TRACK_POPUP_MENU_FLAGS, WH_KEYBOARD_LL, WH_MOUSE_LL,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
+    WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DRAWITEM, WM_DWMCOMPOSITIONCHANGED, WM_ENABLE,
+    WM_ERASEBKGND, WM_GETFONT, WM_GETMINMAXINFO, WM_HOTKEY, WM_INPUT, WM_INPUT_DEVICE_CHANGE,
+    WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MEASUREITEM, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_PRINTCLIENT, WM_RBUTTONUP, WM_SETFOCUS,
+    WM_SETFONT, WM_SETTINGCHANGE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMER,
+    WM_USER, WM_VSCROLL, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
@@ -154,6 +155,7 @@ const ID_CLEAR_DISPLAYS: usize = 1051;
 const ID_REFRESH_DISPLAYS: usize = 1052;
 const ID_ACTIVITY_STATUS: usize = 1053;
 const ID_TIMEOUT_PRESETS: usize = 1054;
+const ID_NOTIFICATION_BANNERS: usize = 1055;
 const ID_PRESET_START: usize = 1200;
 const TEAMS_STATUS_OPTIONS: &[(&str, &str)] = &[
     ("InACall", "In a call"),
@@ -238,7 +240,8 @@ struct AppState {
     last_wake: u32,
     was_visible_before_blackout: bool,
     minimized_fullscreen: HWND,
-    blackout_zorder_hooks: [HWINEVENTHOOK; 3],
+    blackout_zorder_hooks: [HWINEVENTHOOK; 4],
+    hidden_notification_banners: Vec<crate::notification_banners::HiddenBanner>,
     preferences_expanded: bool,
     activity_expanded: bool,
     fonts: UiFonts,
@@ -418,7 +421,11 @@ pub(crate) fn ui_command(id: i32, value: i32, text: &str) {
             hwnd,
             WM_COMMAND,
             WPARAM(id as usize | notification),
-            LPARAM(0),
+            LPARAM(if id as usize == ID_NOTIFICATION_BANNERS {
+                value as isize
+            } else {
+                0
+            }),
         );
         update_countdown();
     }
@@ -1181,7 +1188,8 @@ pub fn run() -> windows::core::Result<()> {
             last_wake: 0,
             was_visible_before_blackout: false,
             minimized_fullscreen: HWND::default(),
-            blackout_zorder_hooks: [HWINEVENTHOOK::default(); 3],
+            blackout_zorder_hooks: [HWINEVENTHOOK::default(); 4],
+            hidden_notification_banners: Vec::new(),
             preferences_expanded: false,
             activity_expanded: false,
             fonts: UiFonts::new(window_dpi),
@@ -3451,6 +3459,20 @@ unsafe extern "system" fn main_window_proc(
                     }
                 }
             }
+            ID_NOTIFICATION_BANNERS => {
+                let previous = state.settings.show_notification_banners;
+                state.settings.show_notification_banners = lparam.0 != 0;
+                if let Err(error) = state.settings.save_to(&local_app_data_path()) {
+                    state.settings.show_notification_banners = previous;
+                    set_text(
+                        state.status,
+                        &format!("Could not save banner preference: {error}"),
+                    );
+                } else {
+                    set_text(state.status, "Notification banner preference saved.");
+                    let _ = PostMessageW(hwnd, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0));
+                }
+            }
             ID_SAVE => save_timeout(state),
             _ => {}
         }
@@ -4068,7 +4090,10 @@ unsafe extern "system" fn blackout_window_event(
     }
     match event {
         EVENT_SYSTEM_FOREGROUND => {}
-        EVENT_OBJECT_SHOW | EVENT_OBJECT_LOCATIONCHANGE
+        EVENT_OBJECT_SHOW
+        | EVENT_OBJECT_LOCATIONCHANGE
+        | EVENT_OBJECT_CLOAKED
+        | EVENT_OBJECT_UNCLOAKED
             if object == 0 && !hwnd.is_invalid() && GetAncestor(hwnd, GA_ROOT) == hwnd => {}
         // Desktop/client reorder events also report changes to top-level Z-order.
         EVENT_OBJECT_REORDER if object == 0 || object == -4 => {}
@@ -4088,6 +4113,7 @@ unsafe fn start_blackout_zorder_guard(state: &mut AppState) {
         (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
         (EVENT_OBJECT_SHOW, EVENT_OBJECT_REORDER),
         (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+        (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
     ]) {
         *slot = SetWinEventHook(
             first,
@@ -4108,6 +4134,7 @@ unsafe fn start_blackout_zorder_guard(state: &mut AppState) {
 }
 
 unsafe fn stop_blackout_zorder_guard(state: &mut AppState) {
+    crate::notification_banners::restore(&mut state.hidden_notification_banners, true);
     for hook in &mut state.blackout_zorder_hooks {
         if !hook.is_invalid() {
             let _ = UnhookWinEvent(*hook);
@@ -4115,36 +4142,80 @@ unsafe fn stop_blackout_zorder_guard(state: &mut AppState) {
         }
     }
     BLACKOUT_RESTACK_PENDING.store(false, Ordering::Release);
+    let _ = PostMessageW(state.hwnd, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0));
 }
 
 struct BlackoutZOrderCheck {
-    pending: Vec<(isize, RECT)>,
-    obscured: bool,
+    order: BlackoutZOrder,
+    allow_banners: bool,
+}
+
+unsafe fn is_notification_banner(hwnd: HWND, bounds: ScreenRect) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindowLongPtrW, GWL_EXSTYLE, GWL_STYLE,
+    };
+    let mut class = [0u16; 64];
+    let length = GetClassNameW(hwnd, &mut class) as usize;
+    let class = String::from_utf16_lossy(&class[..length]);
+    let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+    let extended_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+    if style & WS_POPUP.0 == 0 || extended_style & 0x88 != 0x88 {
+        return false;
+    }
+    let mut display = windows::Win32::Graphics::Gdi::MONITORINFO {
+        cbSize: size_of::<windows::Win32::Graphics::Gdi::MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !GetMonitorInfoW(
+        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+        &mut display,
+    )
+    .as_bool()
+    {
+        return false;
+    }
+    let rect = display.rcMonitor;
+    is_notification_popup(
+        &class,
+        style,
+        extended_style,
+        bounds,
+        ScreenRect {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        },
+    )
 }
 
 unsafe extern "system" fn check_blackout_zorder(hwnd: HWND, context: LPARAM) -> BOOL {
     let check = &mut *(context.0 as *mut BlackoutZOrderCheck);
-    if let Some(index) = check
+    if check
+        .order
         .pending
         .iter()
-        .position(|(handle, _)| *handle == hwnd.0 as isize)
+        .any(|(handle, _)| *handle == hwnd.0 as isize)
     {
-        check.pending.swap_remove(index);
-        return BOOL((!check.pending.is_empty()) as i32);
+        return BOOL::from(check.order.observe(hwnd.0 as isize, None, false));
     }
     let mut bounds = RECT::default();
-    if IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut bounds).is_ok() {
-        check.obscured = check.pending.iter().any(|(_, panel)| {
-            bounds.left < panel.right
-                && bounds.right > panel.left
-                && bounds.top < panel.bottom
-                && bounds.bottom > panel.top
+    let bounds = (IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut bounds).is_ok())
+        .then_some(ScreenRect {
+            left: bounds.left,
+            top: bounds.top,
+            right: bounds.right,
+            bottom: bounds.bottom,
         });
-    }
-    BOOL((!check.obscured) as i32)
+    let banner =
+        check.allow_banners && bounds.is_some_and(|bounds| is_notification_banner(hwnd, bounds));
+    BOOL::from(check.order.observe(hwnd.0 as isize, bounds, banner))
 }
 
 unsafe fn ensure_blackout_above_other_windows() {
+    if !suppress_notification_banners() {
+        crate::notification_banners::release_client();
+    }
     if !BLACKOUT_ACTIVE.load(Ordering::Acquire) {
         return;
     }
@@ -4153,25 +4224,40 @@ unsafe fn ensure_blackout_above_other_windows() {
     };
     let panels = overlays.lock().unwrap().clone();
     let mut check = BlackoutZOrderCheck {
-        pending: panels
-            .iter()
-            .filter_map(|handle| {
-                let hwnd = HWND(*handle as *mut c_void);
-                let mut bounds = RECT::default();
-                (IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut bounds).is_ok())
-                    .then_some((*handle, bounds))
-            })
-            .collect(),
-        obscured: false,
+        order: BlackoutZOrder {
+            pending: panels
+                .iter()
+                .filter_map(|handle| {
+                    let hwnd = HWND(*handle as *mut c_void);
+                    let mut bounds = RECT::default();
+                    (IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut bounds).is_ok())
+                        .then_some((
+                            *handle,
+                            ScreenRect {
+                                left: bounds.left,
+                                top: bounds.top,
+                                right: bounds.right,
+                                bottom: bounds.bottom,
+                            },
+                        ))
+                })
+                .collect(),
+            obscured: false,
+            banners: Vec::new(),
+        },
+        allow_banners: app_state_mut()
+            .as_ref()
+            .is_some_and(|state| state.settings.show_notification_banners),
     };
-    if check.pending.is_empty() {
+    if check.order.pending.is_empty() {
         return;
     }
+    let panel_bounds: Vec<_> = check.order.pending.iter().map(|(_, rect)| *rect).collect();
     let _ = EnumWindows(
         Some(check_blackout_zorder),
         LPARAM((&mut check as *mut BlackoutZOrderCheck) as isize),
     );
-    if check.obscured {
+    if check.order.obscured {
         for handle in panels {
             let _ = SetWindowPos(
                 HWND(handle as *mut c_void),
@@ -4183,9 +4269,54 @@ unsafe fn ensure_blackout_above_other_windows() {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             );
         }
+        // Only preserve banners already above blackout, never revive an expired popup below it.
+        for handle in check.order.banners.into_iter().rev() {
+            let hwnd = HWND(handle as *mut c_void);
+            if IsWindowVisible(hwnd).as_bool() {
+                let _ = SetWindowPos(
+                    hwnd,
+                    windows::Win32::UI::WindowsAndMessaging::HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                diagnostics::write("blackout.banner-preserved", "");
+            }
+        }
         hide_blackout_cursor();
         diagnostics::write("blackout.zorder-restored", "");
     }
+    let mut hidden = app_state_mut()
+        .as_mut()
+        .map(|state| std::mem::take(&mut state.hidden_notification_banners))
+        .unwrap_or_default();
+    let rescan = if suppress_notification_banners() {
+        crate::notification_banners::suppress(&mut hidden, &panel_bounds, || {
+            suppress_notification_banners()
+        }) == Some(true)
+    } else {
+        crate::notification_banners::restore(&mut hidden, true);
+        false
+    };
+    if !suppress_notification_banners() {
+        crate::notification_banners::restore(&mut hidden, true);
+    }
+    if let Some(state) = app_state_mut().as_mut() {
+        state.hidden_notification_banners.extend(hidden);
+    }
+    if rescan {
+        let target = HWND(APP_WINDOW.load(Ordering::Acquire) as *mut c_void);
+        let _ = PostMessageW(target, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0));
+    }
+}
+
+unsafe fn suppress_notification_banners() -> bool {
+    BLACKOUT_ACTIVE.load(Ordering::Acquire)
+        && app_state_mut()
+            .as_ref()
+            .is_some_and(|state| !state.settings.show_notification_banners)
 }
 
 unsafe fn hide_blackout_cursor() {
@@ -4303,7 +4434,7 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
         return;
     }
     state.was_visible_before_blackout = crate::slint_ui::hide();
-    ensure_blackout_above_other_windows();
+    let _ = PostMessageW(state.hwnd, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0));
     // A stationary pointer does not generate WM_SETCURSOR when a panel appears.
     hide_blackout_cursor();
     set_text(
@@ -4377,7 +4508,7 @@ unsafe fn update_countdown() {
             .iter()
             .any(|hook| hook.is_invalid())
     {
-        ensure_blackout_above_other_windows();
+        let _ = PostMessageW(state.hwnd, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0));
     }
     if state.paused && !BLACKOUT_ACTIVE.load(Ordering::Acquire) {
         set_text(state.status, "Timer paused");
@@ -4965,6 +5096,7 @@ unsafe fn cleanup() {
         APP_STATE = null_mut();
     }
     APP_WINDOW.store(0, Ordering::Release);
+    crate::notification_banners::release_client();
 }
 
 fn local_app_data_path() -> std::path::PathBuf {

@@ -14,6 +14,8 @@ pub struct AppSettings {
     pub idle_mode: String,
     #[serde(rename = "ScreenAction")]
     pub screen_action: String,
+    #[serde(rename = "ShowNotificationBanners")]
+    pub show_notification_banners: bool,
     #[serde(rename = "WakeSensitivityPixels")]
     pub wake_sensitivity_pixels: u32,
     #[serde(rename = "StartWithWindows")]
@@ -46,6 +48,7 @@ impl Default for AppSettings {
             timeout_minutes: 5,
             idle_mode: "KeyboardOnly".into(),
             screen_action: "BlackoutOverlay".into(),
+            show_notification_banners: true,
             wake_sensitivity_pixels: 10,
             start_with_windows: false,
             minimize_to_tray_on_close: true,
@@ -177,6 +180,7 @@ mod tests {
 
         let loaded = AppSettings::load_from(&local, Some(&roaming)).unwrap();
         assert_eq!(loaded.timeout_minutes, 17);
+        assert!(loaded.show_notification_banners);
         assert!(!loaded.hotkey_enabled);
         assert!(loaded.teams_prevent_statuses.is_empty());
         assert_eq!(
@@ -212,6 +216,7 @@ mod tests {
             screen_action: "HardwarePowerOff".into(),
             selected_display_ids: Some(vec![r"\\.\DISPLAY2".into()]),
             diagnostics_enabled: true,
+            show_notification_banners: false,
             theme: "Light".into(),
             acrylic_enabled: true,
             acrylic_tint_opacity: 72,
