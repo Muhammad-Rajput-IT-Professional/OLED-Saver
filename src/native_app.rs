@@ -1227,13 +1227,16 @@ pub fn run() -> windows::core::Result<()> {
                 &format!("System tray icon unavailable: {error}"),
             );
         }
+        let tick = now_tick();
+        LAST_KEY_TICK.store(tick, Ordering::Release);
+        LAST_MOUSE_TICK.store(tick, Ordering::Release);
         if !register_raw_input(hwnd) {
+            install_input_hooks(instance.into())?;
             set_text(
                 state.status,
                 "Raw input registration failed; using system-hook fallback.",
             );
         }
-        install_input_hooks(instance.into())?;
         start_activity_watchers(hwnd);
         if state.settings.hotkey_enabled {
             if RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_SHIFT, 0x42).is_err() {
@@ -4507,6 +4510,57 @@ mod ui_tests {
         assert_eq!(adjusted_timeout("", 6, -1), 5);
         assert_eq!(adjusted_timeout("bad", 6, 1), 7);
     }
+
+    #[test]
+    fn raw_input_removes_redundant_fallback_hooks() {
+        use super::*;
+
+        struct InputTestWindow(HWND);
+        impl Drop for InputTestWindow {
+            fn drop(&mut self) {
+                unsafe {
+                    uninstall_input_hooks();
+                    let _ = DestroyWindow(self.0);
+                }
+                RAW_INPUT_ACTIVE.store(false, Ordering::Release);
+            }
+        }
+
+        unsafe {
+            let instance = GetModuleHandleW(None).unwrap();
+            let window = InputTestWindow(
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    w!(""),
+                    WS_POPUP,
+                    0,
+                    0,
+                    1,
+                    1,
+                    None,
+                    None,
+                    instance,
+                    None,
+                )
+                .unwrap(),
+            );
+            install_input_hooks(instance.into()).unwrap();
+            let keyboard = KEYBOARD_HOOK.load(Ordering::Acquire);
+            let mouse = MOUSE_HOOK.load(Ordering::Acquire);
+            assert_ne!(keyboard, 0);
+            assert_ne!(mouse, 0);
+            install_input_hooks(instance.into()).unwrap();
+            assert_eq!(KEYBOARD_HOOK.load(Ordering::Acquire), keyboard);
+            assert_eq!(MOUSE_HOOK.load(Ordering::Acquire), mouse);
+            assert!(!register_raw_input(HWND(usize::MAX as *mut c_void)));
+            assert_eq!(KEYBOARD_HOOK.load(Ordering::Acquire), keyboard);
+            assert_eq!(MOUSE_HOOK.load(Ordering::Acquire), mouse);
+            assert!(register_raw_input(window.0));
+            assert_eq!(KEYBOARD_HOOK.load(Ordering::Acquire), 0);
+            assert_eq!(MOUSE_HOOK.load(Ordering::Acquire), 0);
+        }
+    }
 }
 
 pub(crate) fn restore_input_registration() {
@@ -4517,6 +4571,20 @@ pub(crate) fn restore_input_registration() {
         }
         // Raw-input destinations are process-wide; winit registers its own during startup.
         let registered = register_raw_input(hwnd);
+        if !registered {
+            let fallback =
+                GetModuleHandleW(None).and_then(|instance| install_input_hooks(instance.into()));
+            let message = match fallback {
+                Ok(()) => "Using keyboard/mouse hook fallback.",
+                Err(error) => {
+                    diagnostics::write("input.fallback-error", &error.to_string());
+                    "Keyboard/mouse activity monitoring unavailable."
+                }
+            };
+            if let Some(state) = app_state_mut().as_ref() {
+                set_text(state.status, message);
+            }
+        }
         let mut devices = [RAWINPUTDEVICE::default(); 16];
         let mut count = devices.len() as u32;
         let read = windows::Win32::UI::Input::GetRegisteredRawInputDevices(
@@ -4536,16 +4604,12 @@ pub(crate) fn restore_input_registration() {
         diagnostics::write(
             "input.routing",
             &format!(
-                "keyboard={} mouse={} background={registered}",
+                "keyboard={} mouse={} background={registered} fallback={}",
                 bound(6),
-                bound(2)
+                bound(2),
+                KEYBOARD_HOOK.load(Ordering::Acquire) != 0
             ),
         );
-        if !registered {
-            if let Some(state) = app_state_mut().as_ref() {
-                set_text(state.status, "Using keyboard/mouse hook fallback.");
-            }
-        }
     }
 }
 
@@ -4568,6 +4632,7 @@ fn register_raw_input(hwnd: HWND) -> bool {
         unsafe { RegisterRawInputDevices(&devices, size_of::<RAWINPUTDEVICE>() as u32).is_ok() };
     RAW_INPUT_ACTIVE.store(registered, Ordering::Release);
     if registered {
+        unsafe { uninstall_input_hooks() };
         ABSOLUTE_MOUSE_POSITIONS.get_or_init(|| Mutex::new(HashMap::new()));
     }
     registered
@@ -4705,6 +4770,10 @@ fn absolute_mouse_delta(device: isize, mouse: oled_saver::core::RawMouseInput) -
 }
 
 unsafe fn install_input_hooks(instance: HINSTANCE) -> windows::core::Result<()> {
+    if KEYBOARD_HOOK.load(Ordering::Acquire) != 0 && MOUSE_HOOK.load(Ordering::Acquire) != 0 {
+        return Ok(());
+    }
+    uninstall_input_hooks();
     let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), instance, 0)?;
     let mouse = match SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), instance, 0) {
         Ok(hook) => hook,
@@ -4715,10 +4784,18 @@ unsafe fn install_input_hooks(instance: HINSTANCE) -> windows::core::Result<()> 
     };
     KEYBOARD_HOOK.store(keyboard.0 as isize, Ordering::Release);
     MOUSE_HOOK.store(mouse.0 as isize, Ordering::Release);
-    let tick = now_tick();
-    LAST_KEY_TICK.store(tick, Ordering::Release);
-    LAST_MOUSE_TICK.store(tick, Ordering::Release);
     Ok(())
+}
+
+unsafe fn uninstall_input_hooks() {
+    let keyboard = KEYBOARD_HOOK.swap(0, Ordering::AcqRel);
+    if keyboard != 0 {
+        let _ = UnhookWindowsHookEx(HHOOK(keyboard as *mut c_void));
+    }
+    let mouse = MOUSE_HOOK.swap(0, Ordering::AcqRel);
+    if mouse != 0 {
+        let _ = UnhookWindowsHookEx(HHOOK(mouse as *mut c_void));
+    }
 }
 
 unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -4869,14 +4946,7 @@ unsafe fn cleanup() {
         stop_blackout_zorder_guard(state);
     }
     renderer::clear_cache();
-    let keyboard = KEYBOARD_HOOK.swap(0, Ordering::AcqRel);
-    if keyboard != 0 {
-        let _ = UnhookWindowsHookEx(HHOOK(keyboard as *mut c_void));
-    }
-    let mouse = MOUSE_HOOK.swap(0, Ordering::AcqRel);
-    if mouse != 0 {
-        let _ = UnhookWindowsHookEx(HHOOK(mouse as *mut c_void));
-    }
+    uninstall_input_hooks();
     if let Some(overlays) = OVERLAYS.get() {
         for handle in std::mem::take(&mut *overlays.lock().unwrap()) {
             let _ = DestroyWindow(HWND(handle as *mut c_void));

@@ -26,7 +26,7 @@ When standard Windows power management puts monitors to sleep:
 ---
 
 ## 🔒 100% Privacy (Zero Key Logging)
-Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. During blackout a separate recovery watchdog checks Escape and compares transient keyboard/mouse-button pressed states between polls to detect a new press, rather than a held or stuck state. These states are discarded when recovery stops. Typed text and keystroke history are never recorded; individual key codes and pressed-state details are never written to diagnostic logs.
+Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely to measure idle duration. System-wide keyboard/mouse hooks are installed only if Raw Input registration fails, and are removed when registration succeeds. During blackout a separate recovery watchdog checks Escape and compares transient keyboard/mouse-button pressed states between polls to detect a new press, rather than a held or stuck state. These states are discarded when recovery stops. Typed text and keystroke history are never recorded; individual key codes and pressed-state details are never written to diagnostic logs.
 
 ---
 
