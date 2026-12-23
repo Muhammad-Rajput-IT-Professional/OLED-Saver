@@ -58,6 +58,13 @@ not change notification history, Windows notification settings, or sounds.
 App-drawn popup recognition uses notification-window classes and compact, unframed
 topmost tool-window styles; ordinary windows, tooltips, and menus remain covered.
 The option applies only to overlays, not hardware screen off.
+**Minimize fullscreen apps after blackout** is also enabled by default in Preferences.
+After 60 uninterrupted seconds of blackout or hardware screen off, it minimizes the
+foreground fullscreen/borderless app detected on a protected display when blackout
+started. Waking early or switching the option off cancels the pending action.
+Windowed/maximized apps and apps on unprotected displays are left alone. Apps
+minimized by OLED Saver are restored on wake. This does not suspend a game or cap
+its frame rate: GPU savings depend on how the app behaves when minimized.
 The Rust app has a separate single-instance identity, settings folder, startup
 entry, and hotkey, independent from other copies of OLED Saver.
 
@@ -81,7 +88,7 @@ entry, and hotkey, independent from other copies of OLED Saver.
 | **Windows Startup** | One-click toggle to launch silently in the background when Windows boots up. |
 | **Teams Status Selection** | Expand Activity & updates to choose In a call, Presenting, Busy, Do not disturb, and Away independently. |
 | **Media Playback Detection** | Pauses the countdown only after 5 continuous seconds of audible playback from supported browsers and media players. System sounds are excluded. Silence before confirmation restarts the five-second check, so separate notification sounds cannot accumulate. Short silent gaps are tolerated for up to 2 seconds only after playback is confirmed. |
-| **Fullscreen Games** | Game audio and fullscreen mode do not pause the inactivity timer. In Overlay mode, a foreground fullscreen app covering a selected display is temporarily minimized at blackout so it cannot hide the black panels or retain exclusive fullscreen; it is restored on wake. Video/media and configured Teams pauses still take priority. |
+| **Fullscreen Games** | Game audio and fullscreen mode do not pause the inactivity timer. An enabled-by-default Preferences option minimizes the foreground fullscreen/borderless app on a protected display after 60 seconds of uninterrupted blackout, then restores it on wake. Disabling the option or waking early cancels the pending action. Works with overlay and hardware screen off; GPU savings depend on the app. Video/media and configured Teams pauses still take priority. |
 | **Captured Mouse Support** | Background raw mouse and keyboard input drive inactivity and wake detection even when another app has focus or a game captures the cursor. The Windows input registration is restored after frontend initialization. Mouse movement wakes blackout in either inactivity mode, using the configured sensitivity and a brief settling guard. |
 | **Controller Activity** | Automatically monitors up to four Xbox/XInput-compatible controllers in both idle modes. Buttons, triggers and sticks outside standard deadzones reset inactivity and wake blackout. Held controls count as activity; simply connecting a controller, neutral state updates and minor stick drift do not pause the timer. Supports automatic connection/disconnection without restarting. |
 | **Update Check** | The GUI shows the installed version and checks the latest stable GitHub release on demand. When newer, **Download Update** opens the official EXE download in your browser. The app does not download, run, or replace executables itself. |
@@ -159,8 +166,8 @@ Build both per-user installers with Inno Setup 6.3 or later:
 .\build-installers.ps1
 ```
 
-The resulting `dist\OLEDSaverRust-Setup-x64-1.0.14.exe` and
-`dist\OLEDSaverRust-Setup-arm64-1.0.14.exe` install the native Rust app under
+The resulting `dist\OLEDSaverRust-Setup-x64-1.0.15.exe` and
+`dist\OLEDSaverRust-Setup-arm64-1.0.15.exe` install the native Rust app under
 `%LOCALAPPDATA%\Programs\OLED Saver Rust`, with a Start menu shortcut and an
 Installed Apps/uninstall entry. Administrator rights are not required. The ARM64
 installer contains the native ARM64 application. Uninstall preserves settings

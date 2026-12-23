@@ -112,6 +112,7 @@ slint::slint! {
         in-out property <bool> media;
         in-out property <bool> hardware;
         in-out property <bool> notification-banners;
+        in-out property <bool> minimize-fullscreen;
         in-out property <int> controllers-connected;
         in-out property <bool> controller-active;
         in-out property <bool> updating;
@@ -137,7 +138,7 @@ slint::slint! {
                     }
                 }
                 Card {
-                    height: root.preferences ? 550px : 220px;
+                    height: root.preferences ? 644px : 220px;
                     IconButton {
                         x: parent.width - self.width - 14px; y: 12px;
                         icon: "\u{e713}"; selected: root.preferences;
@@ -165,7 +166,7 @@ slint::slint! {
                             IconButton { icon: "\u{e72c}"; label: "Reset timer"; clicked => { root.command(1003, 0, ""); } }
                         }
                         if root.preferences: VerticalLayout {
-                            height: 320px; spacing: 10px;
+                            height: 414px; spacing: 10px;
                             Rectangle { height: 1px; background: AppColors.border; }
                             Label { height: 20px; text: "Preferences"; font-weight: 600; }
                             HorizontalLayout {
@@ -189,6 +190,15 @@ slint::slint! {
                             Label {
                                 height: 46px; font-size: 12px; color: AppColors.secondary; wrap: word-wrap;
                                 text: "For all apps, including Windows notifications. Taskbar stays black; sounds are unchanged. Overlay mode only.";
+                            }
+                            CheckBox {
+                                height: 24px; text: "Minimize fullscreen apps after blackout";
+                                checked <=> root.minimize-fullscreen;
+                                toggled => { root.command(1056, self.checked ? 1 : 0, ""); }
+                            }
+                            Label {
+                                height: 50px; font-size: 12px; color: AppColors.secondary; wrap: word-wrap;
+                                text: "After 1 minute of blackout, minimize the fullscreen or borderless app on a protected display. Restore on wake. GPU savings depend on the app.";
                             }
                         }
                     }
@@ -467,6 +477,7 @@ fn sync(force: bool) {
         ui.set_paused(snapshot.paused);
         ui.set_startup(settings.start_with_windows);
         ui.set_notification_banners(settings.show_notification_banners);
+        ui.set_minimize_fullscreen(settings.minimize_fullscreen_after_blackout);
         ui.set_tray(settings.minimize_to_tray_on_close);
         ui.set_hotkey(settings.hotkey_enabled);
         ui.set_diagnostics(settings.diagnostics_enabled);

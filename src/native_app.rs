@@ -16,6 +16,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
     BOOL, COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
@@ -111,6 +112,8 @@ const WM_ACTIVITY_UPDATED: u32 = WM_APP + 4;
 const WM_RESTACK_BLACKOUT: u32 = WM_APP + 5;
 const TIMER_ID: usize = 1;
 const CONTROLLER_TIMER_ID: usize = 2;
+const FULLSCREEN_TIMER_ID: usize = 3;
+const FULLSCREEN_DELAY: Duration = Duration::from_secs(60);
 const CONTROLLER_POLL_IDLE_MS: u32 = 1_000;
 const CONTROLLER_POLL_ACTIVE_MS: u32 = 50;
 const CHILD_PAINT_SUBCLASS_ID: usize = 1;
@@ -157,6 +160,7 @@ const ID_REFRESH_DISPLAYS: usize = 1052;
 const ID_ACTIVITY_STATUS: usize = 1053;
 const ID_TIMEOUT_PRESETS: usize = 1054;
 const ID_NOTIFICATION_BANNERS: usize = 1055;
+const ID_MINIMIZE_FULLSCREEN: usize = 1056;
 const ID_PRESET_START: usize = 1200;
 const TEAMS_STATUS_OPTIONS: &[(&str, &str)] = &[
     ("InACall", "In a call"),
@@ -240,13 +244,27 @@ struct AppState {
     paused: bool,
     last_wake: u32,
     was_visible_before_blackout: bool,
-    minimized_fullscreen: HWND,
+    pending_fullscreen: Option<PendingFullscreen>,
+    minimized_fullscreen: Option<FullscreenWindow>,
     blackout_zorder_hooks: [HWINEVENTHOOK; 4],
     hidden_notification_banners: Vec<crate::notification_banners::HiddenBanner>,
     preferences_expanded: bool,
     activity_expanded: bool,
     fonts: UiFonts,
     tooltip_labels: Vec<Vec<u16>>,
+}
+
+#[derive(Clone, Copy)]
+struct FullscreenWindow {
+    hwnd: HWND,
+    process_id: u32,
+    thread_id: u32,
+}
+
+struct PendingFullscreen {
+    window: FullscreenWindow,
+    display_ids: Vec<String>,
+    deadline: Instant,
 }
 
 #[derive(Default)]
@@ -422,11 +440,16 @@ pub(crate) fn ui_command(id: i32, value: i32, text: &str) {
             hwnd,
             WM_COMMAND,
             WPARAM(id as usize | notification),
-            LPARAM(if id as usize == ID_NOTIFICATION_BANNERS {
-                value as isize
-            } else {
-                0
-            }),
+            LPARAM(
+                if matches!(
+                    id as usize,
+                    ID_NOTIFICATION_BANNERS | ID_MINIMIZE_FULLSCREEN
+                ) {
+                    value as isize
+                } else {
+                    0
+                },
+            ),
         );
         update_countdown();
     }
@@ -1221,7 +1244,8 @@ pub fn run() -> windows::core::Result<()> {
             paused: false,
             last_wake: 0,
             was_visible_before_blackout: false,
-            minimized_fullscreen: HWND::default(),
+            pending_fullscreen: None,
+            minimized_fullscreen: None,
             blackout_zorder_hooks: [HWINEVENTHOOK::default(); 4],
             hidden_notification_banners: Vec::new(),
             preferences_expanded: false,
@@ -3507,6 +3531,22 @@ unsafe extern "system" fn main_window_proc(
                     let _ = PostMessageW(hwnd, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0));
                 }
             }
+            ID_MINIMIZE_FULLSCREEN => {
+                let previous = state.settings.minimize_fullscreen_after_blackout;
+                state.settings.minimize_fullscreen_after_blackout = lparam.0 != 0;
+                if let Err(error) = state.settings.save_to(&local_app_data_path()) {
+                    state.settings.minimize_fullscreen_after_blackout = previous;
+                    set_text(
+                        state.status,
+                        &format!("Could not save fullscreen preference: {error}"),
+                    );
+                } else {
+                    if !state.settings.minimize_fullscreen_after_blackout {
+                        cancel_fullscreen_timer(state);
+                    }
+                    set_text(state.status, "Fullscreen minimization preference saved.");
+                }
+            }
             ID_SAVE => save_timeout(state),
             _ => {}
         }
@@ -3548,6 +3588,12 @@ unsafe extern "system" fn main_window_proc(
     }
 
     if message == WM_TIMER {
+        if wparam.0 == FULLSCREEN_TIMER_ID {
+            if let Some(state) = app_state_mut().as_mut() {
+                minimize_pending_fullscreen(state);
+            }
+            return LRESULT(0);
+        }
         if wparam.0 == CONTROLLER_TIMER_ID {
             poll_controllers();
             let _ = windows::Win32::UI::WindowsAndMessaging::SetTimer(
@@ -3750,6 +3796,7 @@ unsafe extern "system" fn main_window_proc(
     if message == WM_DESTROY {
         WATCHERS_STOP.store(true, Ordering::Release);
         if let Some(state) = app_state_mut().as_mut() {
+            cancel_fullscreen_timer(state);
             unregister_tray_icon(state);
         }
         let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, TIMER_ID);
@@ -4400,6 +4447,18 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
         return;
     }
     diagnostics::write("blackout.started", &format!("action={action}"));
+    let connected = get_connected_monitors();
+    let targets = if action == "HardwarePowerOff" {
+        connected.iter().collect()
+    } else {
+        effective_display_selection(&connected, state.settings.selected_display_ids.as_deref())
+    };
+    let target_bounds: Vec<ScreenRect> = targets.iter().map(|(_, bounds)| *bounds).collect();
+    let fullscreen = state
+        .settings
+        .minimize_fullscreen_after_blackout
+        .then(|| fullscreen_window(GetForegroundWindow(), &target_bounds))
+        .flatten();
     if action == "HardwarePowerOff" {
         let _ = SendMessageW(
             HWND_BROADCAST,
@@ -4409,13 +4468,6 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
         );
     } else {
         start_blackout_zorder_guard(state);
-        let connected = get_connected_monitors();
-        let target_bounds: Vec<ScreenRect> =
-            effective_display_selection(&connected, state.settings.selected_display_ids.as_deref())
-                .iter()
-                .map(|(_, bounds)| *bounds)
-                .collect();
-        minimize_fullscreen_window(state, &target_bounds);
         for bounds in target_bounds.into_iter().flat_map(split_panel_bounds) {
             let panel = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -4475,6 +4527,14 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
         state.status,
         "BLACKOUT — move mouse or press a key to resume",
     );
+    if let Some(window) = fullscreen {
+        state.pending_fullscreen = Some(PendingFullscreen {
+            window,
+            display_ids: targets.into_iter().map(|(id, _)| id.clone()).collect(),
+            deadline: Instant::now() + FULLSCREEN_DELAY,
+        });
+        arm_fullscreen_timer(state, FULLSCREEN_DELAY);
+    }
 }
 
 unsafe fn wake_from_blackout(state: &mut AppState) {
@@ -4482,6 +4542,7 @@ unsafe fn wake_from_blackout(state: &mut AppState) {
         return;
     }
     diagnostics::write("blackout.ended", "");
+    cancel_fullscreen_timer(state);
     stop_blackout_zorder_guard(state);
     if let Some(overlays) = OVERLAYS.get() {
         for handle in std::mem::take(&mut *overlays.lock().unwrap()) {
@@ -4493,11 +4554,7 @@ unsafe fn wake_from_blackout(state: &mut AppState) {
     }
     let _ = mouse_event(MOUSEEVENTF_MOVE, 0, 1, 0, 0);
     mouse_event(MOUSEEVENTF_MOVE, 0, -1, 0, 0);
-    if !state.minimized_fullscreen.is_invalid() && IsIconic(state.minimized_fullscreen).as_bool() {
-        let _ = ShowWindowAsync(state.minimized_fullscreen, SW_RESTORE);
-        let _ = SetForegroundWindow(state.minimized_fullscreen);
-    }
-    state.minimized_fullscreen = HWND::default();
+    restore_fullscreen_window(state);
     state.last_wake = now_tick();
     reset_idle_baseline();
     if state.was_visible_before_blackout {
@@ -5070,14 +5127,40 @@ fn get_connected_monitors() -> Vec<(String, ScreenRect)> {
     output
 }
 
-unsafe fn minimize_fullscreen_window(state: &mut AppState, displays: &[ScreenRect]) {
-    let foreground = GetForegroundWindow();
-    if foreground.is_invalid() || foreground == GetShellWindow() || IsIconic(foreground).as_bool() {
-        return;
+unsafe fn fullscreen_window(hwnd: HWND, displays: &[ScreenRect]) -> Option<FullscreenWindow> {
+    let mut process_id = 0;
+    let thread_id = windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+        hwnd,
+        Some(&mut process_id),
+    );
+    if hwnd.is_invalid()
+        || thread_id == 0
+        || process_id == windows::Win32::System::Threading::GetCurrentProcessId()
+        || hwnd == GetShellWindow()
+        || !IsWindowVisible(hwnd).as_bool()
+        || IsIconic(hwnd).as_bool()
+        || GetAncestor(hwnd, GA_ROOT) != hwnd
+    {
+        return None;
+    }
+    let style = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+        hwnd,
+        windows::Win32::UI::WindowsAndMessaging::GWL_STYLE,
+    ) as u32;
+    if style & (windows::Win32::UI::WindowsAndMessaging::WS_CAPTION.0 | WS_CHILD.0) != 0 {
+        return None;
+    }
+    let mut class = [0u16; 128];
+    let length = windows::Win32::UI::WindowsAndMessaging::GetClassNameW(hwnd, &mut class);
+    if matches!(
+        String::from_utf16_lossy(&class[..length.max(0) as usize]).as_str(),
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    ) {
+        return None;
     }
     let mut rect = RECT::default();
-    if GetWindowRect(foreground, &mut rect).is_err() {
-        return;
+    if GetWindowRect(hwnd, &mut rect).is_err() {
+        return None;
     }
     let bounds = ScreenRect {
         left: rect.left,
@@ -5085,9 +5168,80 @@ unsafe fn minimize_fullscreen_window(state: &mut AppState, displays: &[ScreenRec
         right: rect.right,
         bottom: rect.bottom,
     };
-    if oled_saver::core::covers_selected_display(bounds, displays) {
-        state.minimized_fullscreen = foreground;
-        let _ = ShowWindowAsync(foreground, SW_MINIMIZE);
+    oled_saver::core::covers_selected_display(bounds, displays).then_some(FullscreenWindow {
+        hwnd,
+        process_id,
+        thread_id,
+    })
+}
+
+unsafe fn same_fullscreen_window(window: FullscreenWindow) -> bool {
+    let mut process_id = 0;
+    let thread_id = windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+        window.hwnd,
+        Some(&mut process_id),
+    );
+    thread_id != 0 && thread_id == window.thread_id && process_id == window.process_id
+}
+
+unsafe fn cancel_fullscreen_timer(state: &mut AppState) {
+    let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(state.hwnd, FULLSCREEN_TIMER_ID);
+    state.pending_fullscreen = None;
+}
+
+unsafe fn arm_fullscreen_timer(state: &mut AppState, delay: Duration) {
+    if windows::Win32::UI::WindowsAndMessaging::SetTimer(
+        state.hwnd,
+        FULLSCREEN_TIMER_ID,
+        delay.as_millis().max(1) as u32,
+        None,
+    ) == 0
+    {
+        state.pending_fullscreen = None;
+        diagnostics::write("blackout.fullscreen-timer-failed", "");
+    }
+}
+
+unsafe fn minimize_pending_fullscreen(state: &mut AppState) {
+    let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(state.hwnd, FULLSCREEN_TIMER_ID);
+    let Some(pending) = state.pending_fullscreen.take() else {
+        return;
+    };
+    if !BLACKOUT_ACTIVE.load(Ordering::Acquire)
+        || !state.settings.minimize_fullscreen_after_blackout
+    {
+        return;
+    }
+    // KillTimer does not remove queued messages; an old tick must not shorten a new blackout.
+    if let Some(remaining) = pending.deadline.checked_duration_since(Instant::now()) {
+        state.pending_fullscreen = Some(pending);
+        arm_fullscreen_timer(state, remaining + Duration::from_millis(1));
+        return;
+    }
+    let displays: Vec<ScreenRect> = get_connected_monitors()
+        .into_iter()
+        .filter(|(id, _)| pending.display_ids.contains(id))
+        .map(|(_, bounds)| bounds)
+        .collect();
+    if same_fullscreen_window(pending.window)
+        && fullscreen_window(pending.window.hwnd, &displays).is_some()
+        && ShowWindowAsync(pending.window.hwnd, SW_MINIMIZE).as_bool()
+    {
+        state.minimized_fullscreen = Some(pending.window);
+        diagnostics::write("blackout.fullscreen-minimized", "delay_seconds=60");
+        let _ = PostMessageW(state.hwnd, WM_RESTACK_BLACKOUT, WPARAM(0), LPARAM(0));
+    }
+}
+
+unsafe fn restore_fullscreen_window(state: &mut AppState) {
+    if let Some(window) = state
+        .minimized_fullscreen
+        .take()
+        .filter(|window| same_fullscreen_window(*window))
+    {
+        // Queue restore even if the earlier asynchronous minimize has not completed yet.
+        let _ = ShowWindowAsync(window.hwnd, SW_RESTORE);
+        let _ = SetForegroundWindow(window.hwnd);
     }
 }
 
@@ -5108,6 +5262,8 @@ fn restore_existing_window() {
 unsafe fn cleanup() {
     BLACKOUT_ACTIVE.store(false, Ordering::Release);
     if let Some(state) = app_state_mut().as_mut() {
+        cancel_fullscreen_timer(state);
+        restore_fullscreen_window(state);
         stop_blackout_zorder_guard(state);
     }
     renderer::clear_cache();
