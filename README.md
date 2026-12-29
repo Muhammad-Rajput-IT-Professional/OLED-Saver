@@ -88,7 +88,7 @@ entry, and hotkey, independent from other copies of OLED Saver.
 | **Global Hotkey** | Press **`Ctrl + Alt + Shift + B`** anywhere in Windows to trigger the action immediately; press it again to dismiss blackout. |
 | **System Tray** | Minimizes to the notification area with a live countdown tooltip and right-click quick menu. |
 | **Windows Startup** | One-click toggle to launch silently in the background when Windows boots up. |
-| **Teams Status Selection** | Expand Activity & updates to choose In a call, Presenting, Busy, Do not disturb, and Away independently. |
+| **Teams Status Selection** | Expand Activity & updates to choose In a call, Presenting, Busy, Do not disturb, and Away independently. A call is detected from a Teams call/meeting window or from Teams using any active microphone, not only the Windows default. |
 | **Media Playback Detection** | Pauses the countdown only after 5 continuous seconds of audible playback from supported browsers and media players. System sounds are excluded. Silence before confirmation restarts the five-second check, so separate notification sounds cannot accumulate. Short silent gaps are tolerated for up to 2 seconds only after playback is confirmed. |
 | **Fullscreen Games** | Game audio and fullscreen mode do not pause the inactivity timer. An enabled-by-default Preferences option minimizes the foreground fullscreen/borderless app on a protected display after 60 seconds of uninterrupted blackout, then restores it on wake. Disabling the option or waking early cancels the pending action. Works with overlay and hardware screen off; GPU savings depend on the app. Video/media and configured Teams pauses still take priority. |
 | **Captured Mouse Support** | Background raw mouse and keyboard input drive inactivity and wake detection even when another app has focus or a game captures the cursor. The Windows input registration is restored after frontend initialization. Mouse movement wakes blackout in either inactivity mode, using the configured sensitivity and a brief settling guard. |
@@ -168,8 +168,8 @@ Build both per-user installers with Inno Setup 6.3 or later:
 .\build-installers.ps1
 ```
 
-The resulting `dist\OLEDSaverRust-Setup-x64-1.0.16.exe` and
-`dist\OLEDSaverRust-Setup-arm64-1.0.16.exe` install the native Rust app under
+The resulting `dist\OLEDSaverRust-Setup-x64-1.0.17.exe` and
+`dist\OLEDSaverRust-Setup-arm64-1.0.17.exe` install the native Rust app under
 `%LOCALAPPDATA%\Programs\OLED Saver Rust`, with a Start menu shortcut and an
 Installed Apps/uninstall entry. Administrator rights are not required. The ARM64
 installer contains the native ARM64 application. Uninstall preserves settings

@@ -8,8 +8,8 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, S_FALSE};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eConsole, eMultimedia, eRender, AudioSessionStateActive, EDataFlow,
-    ERole, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
+    eCapture, eConsole, eMultimedia, eRender, AudioSessionStateActive, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -71,22 +71,17 @@ pub fn poll_activity(
     };
     let teams_in_call = teams_running
         && (has_active_teams_meeting_window(&processes)
-            || enumerate_audio_sessions(eCapture, eCommunications, false)
-                .iter()
-                .any(|session| {
-                    processes
-                        .get(&session.process_id)
-                        .is_some_and(|name| matches!(name.as_str(), "ms-teams" | "teams"))
-                }));
+            || capture_sessions().iter().any(|session| {
+                processes
+                    .get(&session.process_id)
+                    .is_some_and(|name| matches!(name.as_str(), "ms-teams" | "teams"))
+            }));
     if teams_in_call && !teams_statuses.iter().any(|status| status == "InACall") {
         teams_statuses.push("InACall".into());
     }
     sort_statuses(&mut teams_statuses);
     let media_source = if media_enabled {
-        media_tracker.update(
-            &enumerate_audio_sessions(eRender, eMultimedia, true),
-            &processes,
-        )
+        media_tracker.update(&playback_sessions(), &processes)
     } else {
         media_tracker.candidates.clear();
         None
@@ -176,23 +171,40 @@ fn application_audio_session(
         .then_some(AudioSession { process_id, peak })
 }
 
-fn enumerate_audio_sessions(
-    data_flow: EDataFlow,
-    role: ERole,
-    inspect_peak: bool,
-) -> Vec<AudioSession> {
+fn device_enumerator() -> windows::core::Result<IMMDeviceEnumerator> {
+    unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+}
+
+// Calls often use a headset or webcam mic that is not the Windows default.
+fn capture_sessions() -> Vec<AudioSession> {
     unsafe {
-        let Ok(enumerator) =
-            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        let Ok(devices) = device_enumerator()
+            .and_then(|enumerator| enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE))
         else {
             return Vec::new();
         };
-        let device = enumerator
-            .GetDefaultAudioEndpoint(data_flow, role)
-            .or_else(|_| enumerator.GetDefaultAudioEndpoint(data_flow, eConsole));
-        let Ok(device) = device else {
+        (0..devices.GetCount().unwrap_or_default())
+            .filter_map(|index| devices.Item(index).ok())
+            .flat_map(|device| device_sessions(&device, false))
+            .collect()
+    }
+}
+
+fn playback_sessions() -> Vec<AudioSession> {
+    unsafe {
+        let Ok(enumerator) = device_enumerator() else {
             return Vec::new();
         };
+        enumerator
+            .GetDefaultAudioEndpoint(eRender, eMultimedia)
+            .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eConsole))
+            .map(|device| device_sessions(&device, true))
+            .unwrap_or_default()
+    }
+}
+
+fn device_sessions(device: &IMMDevice, inspect_peak: bool) -> Vec<AudioSession> {
+    unsafe {
         let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
             return Vec::new();
         };
