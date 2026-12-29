@@ -72,16 +72,40 @@ pub fn controller_has_input(
         || outside_deadzone(right_x, right_y, 8_689)
 }
 
+/// Filters the session-wide last-input tick down to sustained use. A lone periodic
+/// event (keep-awake tools send them) must not hold off the blackout.
+#[derive(Default)]
+pub struct SessionActivity {
+    last_seen: u32,
+    confirmed: u32,
+}
+
+impl SessionActivity {
+    pub fn observe(&mut self, input_tick: u32) -> u32 {
+        if input_tick != self.last_seen {
+            if input_tick.wrapping_sub(self.last_seen) <= 10_000 {
+                self.confirmed = input_tick;
+            }
+            self.last_seen = input_tick;
+        }
+        self.confirmed
+    }
+}
+
 pub fn inactivity_ms(
     now: u32,
     keyboard_tick: u32,
     mouse_tick: u32,
     include_mouse: bool,
     controller_tick: Option<u32>,
+    session_input_tick: u32,
 ) -> u32 {
     let mut idle = now.wrapping_sub(keyboard_tick);
     if include_mouse {
-        idle = idle.min(now.wrapping_sub(mouse_tick));
+        // Raw input misses elevated windows; the session tick sees them but not the device type.
+        idle = idle
+            .min(now.wrapping_sub(mouse_tick))
+            .min(now.wrapping_sub(session_input_tick));
     }
     if let Some(tick) = controller_tick {
         idle = idle.min(now.wrapping_sub(tick));
@@ -531,22 +555,48 @@ mod tests {
 
     #[test]
     fn inactivity_respects_keyboard_mouse_mode_and_tick_rollover() {
-        assert_eq!(inactivity_ms(10_000, 2_000, 9_000, false, None), 8_000);
-        assert_eq!(inactivity_ms(10_000, 2_000, 9_000, true, None), 1_000);
-        assert_eq!(inactivity_ms(10_000, 10_000, 9_000, false, None), 0);
-        assert_eq!(inactivity_ms(100, u32::MAX - 99, 50, false, None), 200);
+        assert_eq!(inactivity_ms(10_000, 2_000, 9_000, false, None, 0), 8_000);
+        assert_eq!(inactivity_ms(10_000, 2_000, 9_000, true, None, 0), 1_000);
+        assert_eq!(inactivity_ms(10_000, 10_000, 9_000, false, None, 0), 0);
+        assert_eq!(inactivity_ms(100, u32::MAX - 99, 50, false, None, 0), 200);
+    }
+
+    #[test]
+    fn session_input_covers_missed_raw_input_only_when_mouse_resets_are_enabled() {
+        assert_eq!(
+            inactivity_ms(70_000, 1_000, 1_000, true, None, 69_000),
+            1_000
+        );
+        assert_eq!(
+            inactivity_ms(70_000, 1_000, 1_000, false, None, 69_000),
+            69_000
+        );
+    }
+
+    #[test]
+    fn session_activity_needs_sustained_input_not_a_periodic_event() {
+        let mut activity = SessionActivity::default();
+        for tick in [30_000, 60_000, 90_000] {
+            assert_eq!(activity.observe(tick), 0);
+        }
+        assert_eq!(activity.observe(92_000), 92_000);
+        assert_eq!(activity.observe(92_000), 92_000);
+        assert_eq!(activity.observe(120_000), 92_000);
     }
 
     #[test]
     fn controller_activity_resets_idle_but_neutral_connection_does_not() {
-        assert_eq!(inactivity_ms(10_000, 2_000, 1_000, false, None), 8_000);
-        assert_eq!(inactivity_ms(10_000, 2_000, 1_000, false, Some(10_000)), 0);
+        assert_eq!(inactivity_ms(10_000, 2_000, 1_000, false, None, 0), 8_000);
         assert_eq!(
-            inactivity_ms(20_000, 2_000, 1_000, false, Some(10_000)),
+            inactivity_ms(10_000, 2_000, 1_000, false, Some(10_000), 0),
+            0
+        );
+        assert_eq!(
+            inactivity_ms(20_000, 2_000, 1_000, false, Some(10_000), 0),
             10_000
         );
         assert_eq!(
-            inactivity_ms(20_000, 19_000, 1_000, false, Some(10_000)),
+            inactivity_ms(20_000, 19_000, 1_000, false, Some(10_000), 0),
             1_000
         );
     }

@@ -34,7 +34,7 @@ Uses passive Windows Raw Input (`RIDEV_INPUTSINK`) and event timestamping purely
 
 1. Download the **ARM64** or **x64** installer from [GitHub Releases](https://github.com/Muhammad-Rajput-IT-Professional/OLED-Saver/releases/latest). Portable ZIPs are also available: extract the ZIP and keep **`app.ico`** beside **`OLEDSaver.exe`**.
 2. Choose your timeout with the rounded stepper, then use the checkmark to apply an edited value. Preset buttons provide 1, 2, 5, 10, 15, and 30 minutes.
-3. Use **Also reset on mouse activity** to choose keyboard-only or keyboard-and-mouse inactivity. Active Xbox/XInput controllers reset the timer in either mode; an idle, connected controller does not.
+3. Use **Also reset on mouse activity** to choose keyboard-only or keyboard-and-mouse inactivity. Active Xbox/XInput controllers reset the timer in either mode; an idle, connected controller does not. Raw Input cannot see typing or mouse use aimed at apps running as administrator. Keyboard-and-mouse mode also uses Windows' last-input time to cover sustained use there (two input events within 10 seconds, so a lone periodic keep-awake event is ignored); keyboard-only mode cannot.
 4. Under **When the timer runs out**, select **Pure Black Overlay (#000000)** or **Hardware Screen Off (all monitors)**. The highlighted button is your saved timeout action. Display selection applies only to blackout; standby always affects all monitors.
 5. **Blackout now** blanks your selected displays immediately without changing the saved timeout action. Pausing replaces the countdown with a large orange **PAUSED** indicator (Windows colors take priority in High Contrast).
 
@@ -52,7 +52,9 @@ There is no periodic memory-trimming timer; reopening rebuilds the interface.
 Under the **Preferences** gear, **Show notification banners during blackout** controls
 Windows-native banners and recognized compact app notification popups, without an
 app/executable allowlist. It is enabled by default and saved independently of activity
-detection. The taskbar remains covered in either mode. Turning it off temporarily
+detection. The taskbar stays hidden under blackout in either mode and returns on wake
+(or at the next app start if the app was force-closed). An open Start menu, Search, or
+system flyout is closed with Escape first. Turning it off temporarily
 hides active Windows toast surfaces, restoring their host on expiry or wake; it does
 not change notification history, Windows notification settings, or sounds.
 App-drawn popup recognition uses notification-window classes and compact, unframed
@@ -81,7 +83,7 @@ entry, and hotkey, independent from other copies of OLED Saver.
 | **Effective Display Checks** | Friendly monitor names include Primary and Built-in/External labels. Individual checkboxes show blackout targets, independently of the two side-by-side timeout modes. An empty or disconnected saved selection falls back to all displays; hardware standby always affects every monitor regardless of selection. |
 | **Instant Wake-Up** | Moving the mouse (configurable sensitivity), clicking, or pressing any key immediately dismisses the action. |
 | **Hidden Blackout Cursor** | Black overlay panels hide the pointer, including when it is stationary at blackout. The pointer remains available on unaffected displays and returns normally on wake; system cursor visibility counters are not changed. |
-| **Taskbar Coverage Recovery** | While blackout is active, Windows window-order events restore any panel overtaken by Explorer's taskbar or another topmost window. Recovery is coalesced and does not steal focus or hide/change the real taskbar. Hooks are removed on wake and exit; normal operation adds no polling timer. |
+| **Taskbar Coverage Recovery** | While blackout is active, taskbars on blacked-out displays are hidden and restored on wake, because Windows can leave them above every topmost window. Window-order events also restore any panel overtaken by another topmost window, without stealing focus. Hooks are removed on wake and exit; normal operation adds no polling timer. |
 | **Optional Notification Banners** | A saved, app-independent Preferences toggle controls Windows-native banners and recognized app notification popups while keeping taskbars black. Allowed popups retain their order through taskbar repairs; expired popups below blackout are not revived. Notification sounds and history are unchanged. |
 | **Global Hotkey** | Press **`Ctrl + Alt + Shift + B`** anywhere in Windows to trigger the action immediately; press it again to dismiss blackout. |
 | **System Tray** | Minimizes to the notification area with a live countdown tooltip and right-click quick menu. |
@@ -166,8 +168,8 @@ Build both per-user installers with Inno Setup 6.3 or later:
 .\build-installers.ps1
 ```
 
-The resulting `dist\OLEDSaverRust-Setup-x64-1.0.15.exe` and
-`dist\OLEDSaverRust-Setup-arm64-1.0.15.exe` install the native Rust app under
+The resulting `dist\OLEDSaverRust-Setup-x64-1.0.16.exe` and
+`dist\OLEDSaverRust-Setup-arm64-1.0.16.exe` install the native Rust app under
 `%LOCALAPPDATA%\Programs\OLED Saver Rust`, with a Start menu shortcut and an
 Installed Apps/uninstall entry. Administrator rights are not required. The ARM64
 installer contains the native ARM64 application. Uninstall preserves settings

@@ -3,7 +3,7 @@ use crate::ui_layout::Layout;
 use oled_saver::core::{
     controller_has_input, effective_display_selection, inactivity_ms, is_notification_popup,
     parse_raw_keyboard_make, parse_raw_mouse, split_panel_bounds, BlackoutZOrder, ScreenRect,
-    WakeDecision, WakeGuard, WakeReason,
+    SessionActivity, WakeDecision, WakeGuard, WakeReason,
 };
 use oled_saver::diagnostics;
 use oled_saver::settings::AppSettings;
@@ -243,6 +243,7 @@ struct AppState {
     settings: AppSettings,
     paused: bool,
     last_wake: u32,
+    session_activity: SessionActivity,
     was_visible_before_blackout: bool,
     pending_fullscreen: Option<PendingFullscreen>,
     minimized_fullscreen: Option<FullscreenWindow>,
@@ -1143,6 +1144,7 @@ pub fn run() -> windows::core::Result<()> {
         }
         return Ok(());
     }
+    crate::taskbar::restore();
     SHOW_APP_MESSAGE.store(
         unsafe { RegisterWindowMessageW(STARTUP_MESSAGE_NAME) },
         Ordering::Release,
@@ -1243,6 +1245,7 @@ pub fn run() -> windows::core::Result<()> {
             settings,
             paused: false,
             last_wake: 0,
+            session_activity: SessionActivity::default(),
             was_visible_before_blackout: false,
             pending_fullscreen: None,
             minimized_fullscreen: None,
@@ -4334,6 +4337,8 @@ unsafe fn ensure_blackout_above_other_windows() {
         return;
     }
     let panel_bounds: Vec<_> = check.order.pending.iter().map(|(_, rect)| *rect).collect();
+    // Explorer can show its taskbar again while the screen is black.
+    crate::taskbar::hide(&panel_bounds);
     let _ = EnumWindows(
         Some(check_blackout_zorder),
         LPARAM((&mut check as *mut BlackoutZOrderCheck) as isize),
@@ -4467,8 +4472,9 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
             LPARAM(2),
         );
     } else {
+        crate::taskbar::close_shell_flyout();
         start_blackout_zorder_guard(state);
-        for bounds in target_bounds.into_iter().flat_map(split_panel_bounds) {
+        for bounds in target_bounds.iter().copied().flat_map(split_panel_bounds) {
             let panel = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 OVERLAY_CLASS,
@@ -4499,6 +4505,9 @@ unsafe fn start_blackout_with_action(state: &mut AppState, action: &str) {
                 }
             }
         }
+    }
+    if action != "HardwarePowerOff" {
+        crate::taskbar::hide(&target_bounds);
     }
     BLACKOUT_START.store(now_tick(), Ordering::Release);
     MOUSE_DX.store(0, Ordering::Release);
@@ -4552,6 +4561,7 @@ unsafe fn wake_from_blackout(state: &mut AppState) {
     if let Some(guard) = WAKE_GUARD.get() {
         guard.lock().unwrap().stop();
     }
+    crate::taskbar::restore();
     let _ = mouse_event(MOUSEEVENTF_MOVE, 0, 1, 0, 0);
     mouse_event(MOUSEEVENTF_MOVE, 0, -1, 0, 0);
     restore_fullscreen_window(state);
@@ -4634,6 +4644,8 @@ unsafe fn update_countdown() {
             }
         }
     }
+    // Read before now_tick so fresh input can never appear to be in the future.
+    let session_input_tick = state.session_activity.observe(last_system_input_tick());
     let idle = inactivity_ms(
         now_tick(),
         LAST_KEY_TICK.load(Ordering::Acquire),
@@ -4642,6 +4654,7 @@ unsafe fn update_countdown() {
         CONTROLLER_HAS_ACTIVITY
             .load(Ordering::Acquire)
             .then(|| CONTROLLER_LAST_ACTIVITY.load(Ordering::Acquire)),
+        session_input_tick,
     );
     let target = state.settings.timeout_minutes.saturating_mul(60_000);
     let remaining = target.saturating_sub(idle);
@@ -5266,6 +5279,7 @@ unsafe fn cleanup() {
         restore_fullscreen_window(state);
         stop_blackout_zorder_guard(state);
     }
+    crate::taskbar::restore();
     renderer::clear_cache();
     uninstall_input_hooks();
     if let Some(overlays) = OVERLAYS.get() {
@@ -5380,10 +5394,14 @@ fn start_wake_guard_poll(hwnd: HWND) -> std::io::Result<()> {
                         }
                         .is_err()
                         {
+                            crate::taskbar::restore();
                             std::process::exit(1);
                         }
                     }
-                    WakeDecision::ExitUnresponsiveUi => std::process::exit(1),
+                    WakeDecision::ExitUnresponsiveUi => {
+                        crate::taskbar::restore();
+                        std::process::exit(1)
+                    }
                 }
             }
         })

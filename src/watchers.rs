@@ -241,7 +241,7 @@ fn enumerate_audio_sessions(
     }
 }
 
-fn process_names() -> HashMap<u32, String> {
+pub fn process_names() -> HashMap<u32, String> {
     unsafe {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return HashMap::new();

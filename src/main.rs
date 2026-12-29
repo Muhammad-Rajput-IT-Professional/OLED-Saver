@@ -8,6 +8,8 @@ mod notification_banners;
 mod renderer;
 #[cfg(windows)]
 mod slint_ui;
+#[cfg(windows)]
+mod taskbar;
 mod ui_layout;
 
 #[cfg(windows)]
